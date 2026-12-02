@@ -1,0 +1,10 @@
+flowchart TD
+ N0["用户点击创建 → ViewModel 协程"]
+ N1["Dispatchers.IO → POST /api/v1/sessions"]
+ N2["FastAPI 校验请求 → UUID + UTC 时间"]
+ N3["统一 JSON 响应 → 页面显示真实 Session ID"]
+ N4["超时或HTTP失败 → 页面错误状态"]
+ N0 --> N1
+ N1 --> N2
+ N2 --> N3
+ N3 --> N4

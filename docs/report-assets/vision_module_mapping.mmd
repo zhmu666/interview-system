@@ -1,0 +1,12 @@
+flowchart TD
+N0["M1 → presentation/VisionAnalysisScreen：CameraX采集绑定"]
+N1["M2 → vision/ImagePreprocessor：RGBA + 旋转"]
+N2["M3 → vision/FaceLandmarkerProcessor：共享一次推理"]
+N3["M4 → vision/BlendshapeExtractor：真实系数排序"]
+N4["M5 → vision/HeadPoseEstimator：矩阵分解"]
+N5["M6 → capture/AudioCaptureManager；M10 → 独立Compose页面"]
+N0 --> N1
+N1 --> N2
+N2 --> N3
+N3 --> N4
+N4 --> N5

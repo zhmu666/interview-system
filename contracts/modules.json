@@ -1,0 +1,102 @@
+[
+  {
+    "id": "M1",
+    "name": "视频采集",
+    "development_module": "音视频采集",
+    "deployment": "fixed_local",
+    "status": "not_implemented",
+    "responsibility": "采集视频帧、时间戳和帧序号",
+    "input_contract": "timestamp/session_id及上游数据（后续细化）",
+    "output_contract": "采集视频帧、时间戳和帧序号"
+  },
+  {
+    "id": "M2",
+    "name": "图像预处理",
+    "development_module": "视觉分析",
+    "deployment": "local_or_remote",
+    "status": "not_implemented",
+    "responsibility": "方向、尺寸及格式预处理",
+    "input_contract": "timestamp/session_id及上游数据（后续细化）",
+    "output_contract": "方向、尺寸及格式预处理"
+  },
+  {
+    "id": "M3",
+    "name": "人脸检测与特征预处理",
+    "development_module": "视觉分析",
+    "deployment": "local_or_remote",
+    "status": "not_implemented",
+    "responsibility": "向M4提供人脸区域或特征，向M5提供关键点及参数",
+    "input_contract": "timestamp/session_id及上游数据（后续细化）",
+    "output_contract": "向M4提供人脸区域或特征，向M5提供关键点及参数"
+  },
+  {
+    "id": "M4",
+    "name": "面部表情识别",
+    "development_module": "视觉分析",
+    "deployment": "local_or_remote",
+    "status": "not_implemented",
+    "responsibility": "输出Blendshapes等可观察动作特征，不推断真实情绪",
+    "input_contract": "timestamp/session_id及上游数据（后续细化）",
+    "output_contract": "输出Blendshapes等可观察动作特征，不推断真实情绪"
+  },
+  {
+    "id": "M5",
+    "name": "头部姿态估计",
+    "development_module": "视觉分析",
+    "deployment": "local_or_remote",
+    "status": "not_implemented",
+    "responsibility": "输出Yaw、Pitch、Roll",
+    "input_contract": "timestamp/session_id及上游数据（后续细化）",
+    "output_contract": "输出Yaw、Pitch、Roll"
+  },
+  {
+    "id": "M6",
+    "name": "音频采集",
+    "development_module": "音视频采集",
+    "deployment": "fixed_local",
+    "status": "not_implemented",
+    "responsibility": "采集PCM和时间戳",
+    "input_contract": "timestamp/session_id及上游数据（后续细化）",
+    "output_contract": "采集PCM和时间戳"
+  },
+  {
+    "id": "M7",
+    "name": "音频预处理",
+    "development_module": "音频分析",
+    "deployment": "local_or_remote",
+    "status": "not_implemented",
+    "responsibility": "格式整理及重采样",
+    "input_contract": "timestamp/session_id及上游数据（后续细化）",
+    "output_contract": "格式整理及重采样"
+  },
+  {
+    "id": "M8",
+    "name": "语音识别",
+    "development_module": "音频分析",
+    "deployment": "local_or_remote",
+    "status": "not_implemented",
+    "responsibility": "输出带时间信息的文本",
+    "input_contract": "timestamp/session_id及上游数据（后续细化）",
+    "output_contract": "输出带时间信息的文本"
+  },
+  {
+    "id": "M9",
+    "name": "多模态对齐与汇总",
+    "development_module": "多模态汇总",
+    "deployment": "local_or_remote",
+    "status": "not_implemented",
+    "responsibility": "按视频帧和音频片段时间戳对齐M4、M5、M8",
+    "input_contract": "timestamp/session_id及上游数据（后续细化）",
+    "output_contract": "按视频帧和音频片段时间戳对齐M4、M5、M8"
+  },
+  {
+    "id": "M10",
+    "name": "训练反馈与展示",
+    "development_module": "反馈展示",
+    "deployment": "fixed_local",
+    "status": "not_implemented",
+    "responsibility": "生成训练反馈并在Android展示",
+    "input_contract": "timestamp/session_id及上游数据（后续细化）",
+    "output_contract": "生成训练反馈并在Android展示"
+  }
+]

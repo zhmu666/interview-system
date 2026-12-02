@@ -1,0 +1,10 @@
+flowchart TD
+N0["CameraX前置 Preview + ImageAnalysis / KEEP_ONLY_LATEST"]
+N1["RGBA行步长转换 → Bitmap旋转（不镜像模型输入）"]
+N2["MediaPipe VIDEO同步推理：1张脸，共享结果"]
+N3["关键点 / Blendshapes Top5 / 矩阵姿态 → Compose"]
+N4["单调计时 → 应用专属Documents CSV；真机效果待验收"]
+N0 --> N1
+N1 --> N2
+N2 --> N3
+N3 --> N4

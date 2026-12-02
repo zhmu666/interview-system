@@ -1,0 +1,10 @@
+flowchart TD
+N0["ImageProxy RGBA → 旋转Bitmap → MPImage（同步生命周期）"]
+N1["478个XYZ关键点 → 坐标变换 → PreviewView叠加"]
+N2["同次推理分类 → 名称/分数 → Top5"]
+N3["同次推理4×4列主序矩阵 → Yaw/Pitch/Roll"]
+N4["计时与帧尺寸 → CSV；PCM16 → 私有缓存（不上传）"]
+N0 --> N1
+N1 --> N2
+N2 --> N3
+N3 --> N4
