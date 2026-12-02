@@ -1,4 +1,0 @@
-环境：工作区原为空，非Git仓库；Python3.12.7；无SDK/Gradle/ADB；Java版本命令挂起未确认。
-compileall通过；pytest尝试失败（依赖下载尚未完成时缺pytest）。PNG三文件尺寸1250x650检查通过。
-Android构建、真实HTTP启动及设备联调尚未验证。
-最终：依赖安装成功，pytest 4 passed；真实HTTP三个接口通过，见http.json/server.log。

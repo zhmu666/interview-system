@@ -1,25 +1,56 @@
-# 公务员模拟面试基础框架
-服务端需要 Python 3.12；从项目根目录执行：
+# 公务员模拟面试系统（计算切分与运行时自适应）
+
+## 目录结构
+
+- `android/`：Android 客户端（Kotlin + Jetpack Compose + CameraX + MediaPipe）
+- `server/`：Python 服务端（FastAPI + Pydantic + pytest）
+- `contracts/`：双端接口契约 `api.md` 与业务节点元数据 `modules.json`
+- `experiments/`：真机资源采集脚本、性能汇总分析脚本、图表生成脚本及原始数据目录 `results/raw/`
+- `docs/`：性能基线口径文档 `midterm_performance_results.md` 与架构图素材 `report-assets/`
+
+## 服务端启动与测试
+
+需要 Python 3.12，在项目根目录执行：
+
 ```powershell
 python -m venv server/.venv
 server/.venv/Scripts/python -m pip install -r server/requirements.txt
 server/.venv/Scripts/python -m uvicorn app.main:app --app-dir server --host 0.0.0.0 --port 8000
 ```
-另开终端测试：
+
+运行服务端测试：
+
 ```powershell
 cd server
 .venv/Scripts/python -m pytest -q
 ```
-Swagger：http://127.0.0.1:8000/docs 。
-Android：用 Android Studio 打开 android，准备 JDK17、SDK35 和 Gradle8.9（已提供 Gradle 8.9 Wrapper，无需全局安装 Gradle），同步并运行 debug。命令行 cd android; .\gradlew.bat :app:assembleDebug。
-模拟器输入 http://10.0.2.2:8000；真机输入电脑局域网IP，保证同网段并允许本地防火墙8000端口。先测试连接，再创建会话。HTTP仅在debug开放。
-业务定义见 contracts/modules.json，五个业务组仅注册定义，尚无算法代码。网络代码与UI分离，协程IO执行。
-报告与验证限制见 docs/phase1_delivery.md。
 
-## 第二阶段视觉与录音
-环境版本保持不变。android目录运行 `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --console=plain`；模型已在assets，构建自动校验SHA256；来源与校验值见docs/phase2_delivery.md。缺模型必须从该官方URL重新下载并核验，不允许空文件替代。
-项目根目录：`adb install -r android/app/build/outputs/apk/debug/app-debug.apk`，`adb shell am start -n edu.interview/.MainActivity`。点击“进入视觉分析与录音”，分别按需授予CAMERA和RECORD_AUDIO；拒绝后可在系统设置授权。开始/停止按钮控制采集，退出或后台停止释放。前置摄像头不可用会显示错误。
-真实结果仅在手机摄像头运行后可见；面部动作系数不等同于情绪或评分。音频不上传，PCM保存在私有缓存；CSV拉取命令和方向验收步骤见阶段报告。
+Swagger 文档地址：`http://127.0.0.1:8000/docs`
 
-## 第三阶段单机基线
-安装最新APK，在视觉页选择S1/S2/S3和1—3轮，开始实验（预热5秒+正式60秒），中止轮不纳入汇总。九轮实际动作、ADB资源监测、CSV拉取和分析命令见docs/phase3_delivery.md。运行 `python experiments/scripts/analyze_results.py` 和 `python experiments/scripts/generate_charts.py`，无真实数据时不生成性能图。绘图依赖Matplotlib；统计仅用Python标准库。不要把本地处理耗时当采集到显示端到端延迟。
+## Android 构建与运行
+
+- 环境要求：JDK 17、Android SDK 35、Gradle 8.9（仓库已提供 Gradle Wrapper）
+- 命令行构建与单元测试：
+
+```powershell
+cd android
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --console=plain
+```
+
+- 模拟器访问宿主机服务使用 `http://10.0.2.2:8000`，真机使用同局域网电脑 IP 并确保放行 8000 端口
+- 视觉分析页需按需授予 `CAMERA` 与 `RECORD_AUDIO` 权限
+
+## 实验数据采集与分析
+
+1. 在真机运行“预热 5 秒 + 正式 60 秒”实验时，电脑端可同步执行资源采集：
+
+```powershell
+python experiments/scripts/run_adb_monitor.py --serial <DEVICE_SERIAL> --run-dir experiments/results/raw/<RUN_ID>
+```
+
+2. 拉取手机端生成的帧耗时与元数据后，执行汇总与绘图：
+
+```powershell
+python experiments/scripts/analyze_results.py
+python experiments/scripts/generate_charts.py
+```
