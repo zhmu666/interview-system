@@ -93,9 +93,6 @@ class VisionViewModel(
         viewModelScope.launch {
             stateMonitor.telemetry.collect { snap ->
                 _uiState.update { it.copy(telemetry = snap) }
-                if (_uiState.value.autoAdaptive && _uiState.value.cameraRunning) {
-                    evaluateAdaptiveSwitch(snap)
-                }
             }
         }
     }
@@ -120,6 +117,9 @@ class VisionViewModel(
     fun toggleSimulatedLowBattery(enabled: Boolean) {
         stateMonitor.setSimulatedLowBattery(enabled)
         _uiState.update { it.copy(simulatedLowBattery = enabled) }
+        if (_uiState.value.autoAdaptive && _uiState.value.cameraRunning) {
+            evaluateAdaptiveSwitch(stateMonitor.refresh())
+        }
     }
 
     fun selectPartitionMode(mode: PartitionMode) {
@@ -268,19 +268,18 @@ class VisionViewModel(
     private fun startAdaptiveLoop() {
         if (adaptiveJob?.isActive == true) return
         adaptiveJob = viewModelScope.launch(container.dispatchers.io) {
-            var tickCount = 0
             while (isActive) {
                 if (_uiState.value.autoAdaptive && _uiState.value.cameraRunning) {
-                    // 本地模式下每 2 秒周期触发轻量 Ping 探针感知网络恢复
-                    if (_uiState.value.partitionMode == PartitionMode.LOCAL_ALL && tickCount % 1 == 0) {
+                    if (_uiState.value.partitionMode == PartitionMode.LOCAL_ALL) {
                         val rtt = visionRepository.probeRttMs()
                         if (rtt != null) {
                             stateMonitor.recordRttSample(rtt)
+                        } else {
+                            stateMonitor.markServerUnreachable()
                         }
                     }
                     val snap = stateMonitor.refresh()
                     evaluateAdaptiveSwitch(snap)
-                    tickCount++
                 }
                 delay(2000)
             }

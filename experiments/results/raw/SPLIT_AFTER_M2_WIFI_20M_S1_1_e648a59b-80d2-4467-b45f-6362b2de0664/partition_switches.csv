@@ -1,0 +1,3 @@
+timestamp_ns,from_mode,to_mode,reason,rtt_ms,battery_pct
+120637058982296,SPLIT_AFTER_M2,LOCAL_ALL,网络 RTT 连续升高（478 ms > 160 ms），自动切回全本地,478.24643720000006,87
+120658232557131,LOCAL_ALL,SPLIT_AFTER_M2,模拟低电量/高负载 且网络良好（RTT 80 ms），卸载至 M2后切分,80.18519819999999,87

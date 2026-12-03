@@ -28,6 +28,7 @@ class RuntimeStateMonitor(private val context: Context) {
     private val recentRtt = ArrayDeque<Double>()
     private val recentLocalMs = ArrayDeque<Double>()
     private var simulatedLowBattery = false
+    private var serverReachable = false
 
     private val _telemetry = MutableStateFlow(readSnapshot())
     val telemetry: StateFlow<RuntimeTelemetry> = _telemetry.asStateFlow()
@@ -64,8 +65,15 @@ class RuntimeStateMonitor(private val context: Context) {
     @Synchronized
     fun recordRttSample(rttMs: Double) {
         if (!rttMs.isFinite() || rttMs < 0.0) return
+        serverReachable = true
         if (recentRtt.size >= WINDOW_SIZE) recentRtt.removeFirst()
         recentRtt.addLast(rttMs)
+    }
+
+    @Synchronized
+    fun markServerUnreachable() {
+        serverReachable = false
+        recentRtt.clear()
     }
 
     @Synchronized
@@ -85,10 +93,12 @@ class RuntimeStateMonitor(private val context: Context) {
     private fun readSnapshot(): RuntimeTelemetry {
         val net = connectivity.activeNetwork
         val caps = net?.let { connectivity.getNetworkCapabilities(it) }
-        val networkAvailable = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true ||
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true ||
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+        val systemNetworkAvailable =
+            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true ||
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true ||
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+        val networkAvailable = systemNetworkAvailable || serverReachable
 
         val batteryPct = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val isCharging = batteryManager.isCharging
