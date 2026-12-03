@@ -1,17 +1,26 @@
 package edu.interview.vision
+
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import androidx.camera.core.ImageProxy
+
+/**
+ * Data/Vision: M2 图像预处理。
+ * 使用 CameraX 原生转换生成软件 ARGB_8888 Bitmap，避免 Kotlin 层逐像素循环拷贝。
+ */
 object ImagePreprocessor {
- fun convert(frame:ImageProxy):Bitmap {
-  // RGBA camera output: respect padded rowStride and pixelStride.
-  val p=frame.planes[0];val buffer=p.buffer;val pixels=IntArray(frame.width*frame.height)
-  for(y in 0 until frame.height) for(x in 0 until frame.width){val i=y*p.rowStride+x*p.pixelStride
-   val r=buffer.get(i).toInt() and 255; val g=buffer.get(i+1).toInt() and 255;val b=buffer.get(i+2).toInt() and 255;val a=buffer.get(i+3).toInt() and 255
-   pixels[y*frame.width+x]=(a shl 24) or (r shl 16) or (g shl 8) or b }
-  val raw=Bitmap.createBitmap(pixels,frame.width,frame.height,Bitmap.Config.ARGB_8888)
-  if(frame.imageInfo.rotationDegrees==0)return raw
-  val rotated=Bitmap.createBitmap(raw,0,0,raw.width,raw.height,Matrix().apply{postRotate(frame.imageInfo.rotationDegrees.toFloat())},false)
-  if(rotated!==raw)raw.recycle();return rotated
- }
+
+    fun convert(frame: ImageProxy): Bitmap {
+        val raw = frame.toBitmap()
+        val rotation = frame.imageInfo.rotationDegrees
+        if (rotation == 0) {
+            return raw
+        }
+        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+        val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, false)
+        if (rotated !== raw) {
+            raw.recycle()
+        }
+        return rotated
+    }
 }
