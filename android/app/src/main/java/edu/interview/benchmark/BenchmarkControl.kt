@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.os.SystemClock
+import edu.interview.domain.model.NetworkProfile
+import edu.interview.domain.model.PartitionMode
 import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.File
@@ -16,7 +18,7 @@ import java.util.concurrent.Executors
 
 /**
  * Data/Benchmark: 控制“5 秒预热 + 60 秒正式测量”的基准采集周期，
- * 并通过后台单线程异步落盘逐帧耗时 CSV 与设备元数据。
+ * 记录端侧耗时、端到端渲染延迟以及 Part B 切分/网络/流量成本。
  */
 class BenchmarkControl(private val context: Context) {
 
@@ -34,6 +36,8 @@ class BenchmarkControl(private val context: Context) {
     private var runId = ""
     private var scenario = ""
     private var repeat = 1
+    private var partitionMode = PartitionMode.LOCAL_ALL
+    private var networkProfile = NetworkProfile.UNLIMITED
     private var folder: File? = null
 
     @Volatile
@@ -44,11 +48,18 @@ class BenchmarkControl(private val context: Context) {
     fun isRunning(): Boolean = writer != null
 
     @Synchronized
-    fun start(scene: String, repeatCount: Int) {
+    fun start(
+        scene: String,
+        repeatCount: Int,
+        mode: PartitionMode = PartitionMode.LOCAL_ALL,
+        profile: NetworkProfile = NetworkProfile.UNLIMITED
+    ) {
         check(writer == null) { "已有实验正在运行" }
         scenario = scene
         repeat = repeatCount
-        runId = "${scene}_${repeatCount}_${UUID.randomUUID()}"
+        partitionMode = mode
+        networkProfile = profile
+        runId = "${mode.name}_${profile.wireName}_${scene}_${repeatCount}_${UUID.randomUUID()}"
         val runFolder = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), runId).apply {
             mkdirs()
         }
@@ -98,7 +109,12 @@ class BenchmarkControl(private val context: Context) {
         faceDetected: Boolean,
         failed: Boolean,
         width: Int,
-        height: Int
+        height: Int,
+        networkRttMs: Double = 0.0,
+        remoteComputeMs: Double = 0.0,
+        simulatedNetworkMs: Double = 0.0,
+        uploadBytes: Int = 0,
+        downloadBytes: Int = 0
     ) {
         val currentWriter = writer ?: return
         val elapsedSec = (inferredNs - startNs) / 1e9
@@ -110,7 +126,7 @@ class BenchmarkControl(private val context: Context) {
             return
         }
 
-        status = "正式测量 %.0f/60秒".format(elapsedSec - 5.0)
+        status = "正式测量 %.0f/60秒 [${partitionMode.label}]".format(elapsedSec - 5.0)
         val endNs = if (renderedNs >= receiveNs) renderedNs else inferredNs
         val intervalStr = if (previousResultNs == 0L || failed) {
             ""
@@ -127,6 +143,8 @@ class BenchmarkControl(private val context: Context) {
             append(runId).append(',')
             append(scenario).append(',')
             append(repeat).append(',')
+            append(partitionMode.name).append(',')
+            append(networkProfile.wireName).append(',')
             append(endNs).append(',')
             append(cameraTimestampNs).append(',')
             append(conversionMs).append(',')
@@ -136,6 +154,11 @@ class BenchmarkControl(private val context: Context) {
             append(totalProcessingMs).append(',')
             append(totalProcessingMs).append(',')
             append(e2eRenderMs).append(',')
+            append(networkRttMs).append(',')
+            append(remoteComputeMs).append(',')
+            append(simulatedNetworkMs).append(',')
+            append(uploadBytes).append(',')
+            append(downloadBytes).append(',')
             append(faceDetected).append(',')
             append(failed).append(',')
             append(width).append(',')
@@ -201,6 +224,8 @@ class BenchmarkControl(private val context: Context) {
             .put("run_id", runId)
             .put("scenario", scenario)
             .put("repeat", repeat)
+            .put("partition_mode", partitionMode.name)
+            .put("network_profile", networkProfile.wireName)
             .put("manufacturer", Build.MANUFACTURER)
             .put("model", Build.MODEL)
             .put("android", Build.VERSION.RELEASE)
@@ -234,7 +259,7 @@ class BenchmarkControl(private val context: Context) {
             .put("mediapipe_input_height", bitmapH)
             .put("thermal_status_before", thermalBefore)
             .put("thermal_status_observed", queryThermalStatus())
-            .put("record_purpose", "visual_baseline")
+            .put("record_purpose", "partition_experiment")
 
         val prettyText = json.toString(2)
         val compactText = json.toString()
@@ -260,9 +285,11 @@ class BenchmarkControl(private val context: Context) {
         const val TOTAL_NANOS = 65_000_000_000L
         const val FLUSH_EVERY_N_FRAMES = 30
         const val CSV_HEADER =
-            "run_id,scenario,repeat,result_elapsed_ns,camera_timestamp_ns," +
-                "image_conversion_ms,mediapipe_inference_ms,m4_postprocess_ms," +
-                "m5_postprocess_ms,total_processing_ms,analyzer_receive_to_result_ms," +
-                "e2e_render_ms,face_detected,failed,frame_width,frame_height,result_interval_ms\n"
+            "run_id,scenario,repeat,partition_mode,network_profile,result_elapsed_ns," +
+                "camera_timestamp_ns,image_conversion_ms,mediapipe_inference_ms," +
+                "m4_postprocess_ms,m5_postprocess_ms,total_processing_ms," +
+                "analyzer_receive_to_result_ms,e2e_render_ms,network_rtt_ms," +
+                "remote_compute_ms,simulated_network_ms,upload_bytes,download_bytes," +
+                "face_detected,failed,frame_width,frame_height,result_interval_ms\n"
     }
 }

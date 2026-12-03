@@ -15,6 +15,9 @@ METRICS = [
     "total_processing_ms",
     "analyzer_receive_to_result_ms",
     "e2e_render_ms",
+    "network_rtt_ms",
+    "remote_compute_ms",
+    "simulated_network_ms",
 ]
 
 
@@ -79,7 +82,13 @@ def analyze(root: Path, out: Path) -> list[dict]:
         with csv_path.open(encoding="utf-8-sig") as f:
             rows = list(csv.DictReader(f))
         good = [r for r in rows if r.get("failed") == "false"]
-        base = {k: meta[k] for k in ["run_id", "scenario", "repeat"]}
+        base = {
+            "run_id": meta["run_id"],
+            "scenario": meta["scenario"],
+            "repeat": meta["repeat"],
+            "partition_mode": meta.get("partition_mode", "LOCAL_ALL"),
+            "network_profile": meta.get("network_profile", "UNLIMITED"),
+        }
 
         for metric in METRICS:
             values = [
@@ -92,6 +101,11 @@ def analyze(root: Path, out: Path) -> list[dict]:
             v for r in good if (v := _finite_float(r.get("result_interval_ms"))) is not None
         ]
         face_count = sum(r.get("face_detected") == "true" for r in good)
+        total_up_bytes = sum(
+            v for r in good if (v := _finite_float(r.get("upload_bytes"))) is not None
+        )
+        duration_s = float(meta["measurement_duration_s"])
+        uplink_kbps = (total_up_bytes * 8.0 / 1000.0) / duration_s if duration_s > 0 else 0.0
         throughput.append(
             {
                 **base,
@@ -101,9 +115,10 @@ def analyze(root: Path, out: Path) -> list[dict]:
                 "no_face_frames": len(good) - face_count,
                 "failed_frames": len(rows) - len(good),
                 "dropped_frames": "unknown",
-                "fps": len(good) / meta["measurement_duration_s"],
+                "fps": len(good) / duration_s,
                 "face_detection_rate": face_count / len(good) if good else None,
                 "jitter_ms": statistics.pstdev(intervals) if intervals else None,
+                "uplink_kbps": uplink_kbps,
             }
         )
 

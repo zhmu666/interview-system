@@ -25,6 +25,28 @@ class FaceLandmarkerProcessor(context: Context) : AutoCloseable {
     )
 
     fun process(bitmap: Bitmap, timeMs: Long): VisionResult {
+        val raw = extractRawFeatures(bitmap, timeMs)
+        val m4StartNs = SystemClock.elapsedRealtimeNanos()
+        val topActions = BlendshapeExtractor.top(raw.rawBlendshapes)
+        val m4EndNs = SystemClock.elapsedRealtimeNanos()
+
+        val pose = raw.matrix?.let { HeadPoseEstimator.estimate(it) }
+        val m5EndNs = SystemClock.elapsedRealtimeNanos()
+
+        return VisionResult(
+            points = raw.points,
+            actions = topActions,
+            pose = pose,
+            inferenceMs = raw.m3Ms,
+            m4Ms = (m4EndNs - m4StartNs) / 1e6,
+            m5Ms = (m5EndNs - m4EndNs) / 1e6
+        )
+    }
+
+    /**
+     * 仅执行 M3，返回原始特征供 SPLIT_AFTER_M3 模式上传服务端做 M4/M5。
+     */
+    fun extractRawFeatures(bitmap: Bitmap, timeMs: Long): RawVisionFeatures {
         val image = BitmapImageBuilder(bitmap).build()
         try {
             val beginNs = SystemClock.elapsedRealtimeNanos()
@@ -35,32 +57,25 @@ class FaceLandmarkerProcessor(context: Context) : AutoCloseable {
                 ?.map { Triple(it.x(), it.y(), it.z()) }
                 ?: emptyList()
 
-            val m4StartNs = SystemClock.elapsedRealtimeNanos()
-            val actions = if (result.faceBlendshapes().isPresent) {
+            val blendshapes = if (result.faceBlendshapes().isPresent) {
                 result.faceBlendshapes().get().firstOrNull()
                     ?.map { ActionScore(it.categoryName(), it.score()) }
                     ?: emptyList()
             } else {
                 emptyList()
             }
-            val topActions = BlendshapeExtractor.top(actions)
-            val m4EndNs = SystemClock.elapsedRealtimeNanos()
 
-            val pose = if (result.facialTransformationMatrixes().isPresent) {
+            val matrix = if (result.facialTransformationMatrixes().isPresent) {
                 result.facialTransformationMatrixes().get().firstOrNull()
-                    ?.let { HeadPoseEstimator.estimate(it) }
             } else {
                 null
             }
-            val m5EndNs = SystemClock.elapsedRealtimeNanos()
 
-            return VisionResult(
+            return RawVisionFeatures(
                 points = points,
-                actions = topActions,
-                pose = pose,
-                inferenceMs = (inferredNs - beginNs) / 1e6,
-                m4Ms = (m4EndNs - m4StartNs) / 1e6,
-                m5Ms = (m5EndNs - m4EndNs) / 1e6
+                rawBlendshapes = blendshapes,
+                matrix = matrix,
+                m3Ms = (inferredNs - beginNs) / 1e6
             )
         } finally {
             image.close()
@@ -71,6 +86,13 @@ class FaceLandmarkerProcessor(context: Context) : AutoCloseable {
         model.close()
     }
 }
+
+data class RawVisionFeatures(
+    val points: List<Triple<Float, Float, Float>>,
+    val rawBlendshapes: List<ActionScore>,
+    val matrix: FloatArray?,
+    val m3Ms: Double
+)
 
 data class VisionResult(
     val points: List<Triple<Float, Float, Float>>,

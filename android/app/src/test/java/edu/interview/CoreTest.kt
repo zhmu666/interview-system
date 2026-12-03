@@ -1,6 +1,7 @@
 package edu.interview
 
 import edu.interview.capture.RecordingState
+import edu.interview.data.vision.RemoteVisionClient
 import edu.interview.domain.model.AlertType
 import edu.interview.domain.model.AlignedWindowSample
 import edu.interview.domain.model.AsrSegment
@@ -146,5 +147,17 @@ class CoreTest {
         assertTrue(AlertType.POSTURE_PITCH_LOW in types)
         assertTrue(AlertType.SPEECH_TOO_FAST in types)
         assertEquals(1, engine.postureDeviationCount)
+    }
+
+    @Test
+    fun remoteVisionClient_convertsHttpToWsUrl() {
+        assertEquals(
+            "ws://192.168.1.10:8000/ws/v1/vision",
+            RemoteVisionClient.toWsUrl("http://192.168.1.10:8000/")
+        )
+        assertEquals(
+            "wss://api.example.com/ws/v1/vision",
+            RemoteVisionClient.toWsUrl("https://api.example.com")
+        )
     }
 }

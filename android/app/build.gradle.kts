@@ -15,6 +15,7 @@ dependencies {
  implementation("androidx.camera:camera-view:1.4.1")
  implementation("com.google.mediapipe:tasks-vision:0.10.21")
  implementation("com.bihe0832.android:lib-sherpa-onnx:8.6.10")
+ implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
  implementation(platform("androidx.compose:compose-bom:2024.12.01"))
  implementation("androidx.activity:activity-compose:1.9.3")

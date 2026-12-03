@@ -2,3 +2,7 @@ fastapi==0.115.6
 uvicorn==0.34.0
 httpx==0.28.1
 pytest==8.3.4
+mediapipe>=0.10.21
+numpy>=1.26.0
+pillow>=10.0.0
+websockets>=13.0

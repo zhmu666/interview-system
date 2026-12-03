@@ -5,6 +5,7 @@ import edu.interview.benchmark.BenchmarkControl
 import edu.interview.capture.AudioCaptureManager
 import edu.interview.data.audio.SherpaOnnxAsrRepository
 import edu.interview.data.vision.LocalVisionRepository
+import edu.interview.data.vision.PartitionedVisionRepository
 import edu.interview.domain.repository.AsrRepository
 import edu.interview.domain.repository.VisionRepository
 import edu.interview.domain.usecase.InterviewFeedbackEngine
@@ -22,7 +23,7 @@ data class AppDispatchers(
 )
 
 /**
- * DI: 手动组合根，统一管理端侧视觉、音频 ASR、多模态对齐与反馈引擎。
+ * DI: 手动组合根，统一管理端侧视觉、切分路由、音频 ASR、多模态对齐与反馈引擎。
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -30,6 +31,9 @@ class AppContainer(context: Context) {
     val dispatchers = AppDispatchers()
 
     fun createVisionRepository(): VisionRepository = LocalVisionRepository(appContext)
+
+    fun createPartitionedVisionRepository(): PartitionedVisionRepository =
+        PartitionedVisionRepository(appContext)
 
     fun createAsrRepository(): AsrRepository = SherpaOnnxAsrRepository(appContext)
 

@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from analyze_results import analyze, stats
+from solve_min_cut import build_model_from_profiling, evaluate_assignment, solve_optimal_cut
 
 
 class AnalysisTest(unittest.TestCase):
@@ -94,6 +95,23 @@ class AnalysisTest(unittest.TestCase):
                 summary_rows = list(csv.DictReader(f))
             metrics = {row["metric"]: float(row["p50"]) for row in summary_rows}
             self.assertEqual(metrics["e2e_render_ms"], 38.0)
+
+    def test_min_cut_solver_selects_lower_cost_cut(self):
+        local_ms = {"M1": 2.0, "M2": 4.0, "M3": 40.0, "M4": 1.0, "M5": 1.0, "M10": 5.0}
+        remote_ms = {"M2": 3.0, "M3": 10.0, "M4": 0.5, "M5": 0.5}
+        edge_bytes = {
+            ("M1", "M2"): 60000,
+            ("M2", "M3"): 15000,
+            ("M3", "M4"): 10000,
+            ("M3", "M5"): 500,
+            ("M4", "M10"): 400,
+            ("M5", "M10"): 200,
+        }
+        model = build_model_from_profiling(local_ms, remote_ms, edge_bytes, 20.0, 10.0)
+        local_cost = evaluate_assignment(model, {n: "local" for n in local_ms})
+        best_assign, best_cost, _ = solve_optimal_cut(model)
+        self.assertLess(best_cost, local_cost)
+        self.assertEqual(best_assign["M3"], "remote")
 
 
 if __name__ == "__main__":

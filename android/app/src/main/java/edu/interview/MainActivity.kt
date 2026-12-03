@@ -76,18 +76,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             var showVision by remember { mutableStateOf(false) }
+            val model: InterviewModel = viewModel()
             if (showVision) {
-                VisionAnalysisScreen { showVision = false }
+                VisionAnalysisScreen(initialServerUrl = model.address) { showVision = false }
             } else {
-                HomeScreen(onOpenVision = { showVision = true })
+                HomeScreen(model = model, onOpenVision = { showVision = true })
             }
         }
     }
 }
 
 @Composable
-private fun HomeScreen(onOpenVision: () -> Unit) {
-    val model: InterviewModel = viewModel()
+private fun HomeScreen(model: InterviewModel, onOpenVision: () -> Unit) {
     MaterialTheme {
         Column(
             modifier = Modifier

@@ -8,6 +8,8 @@ import edu.interview.di.AppContainer
 import edu.interview.domain.model.AsrSegment
 import edu.interview.domain.model.FeedbackAlert
 import edu.interview.domain.model.InterviewSummary
+import edu.interview.domain.model.NetworkProfile
+import edu.interview.domain.model.PartitionMode
 import edu.interview.domain.model.VisionFrameSample
 import edu.interview.domain.usecase.AudioPreprocessor
 import edu.interview.vision.VisionResult
@@ -22,9 +24,12 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
 /**
- * Presentation: 视觉分析、流式语音识别与多模态训练反馈页面状态。
+ * Presentation: 视觉分析、Part B 切分配置、流式语音识别与多模态训练反馈页面状态。
  */
 data class VisionUiState(
+    val serverUrl: String = "http://10.0.2.2:8000",
+    val partitionMode: PartitionMode = PartitionMode.LOCAL_ALL,
+    val networkProfile: NetworkProfile = NetworkProfile.UNLIMITED,
     val scenario: String = "S1",
     val repeat: Int = 1,
     val benchStatus: String = "实验未开始",
@@ -41,15 +46,19 @@ data class VisionUiState(
 )
 
 /**
- * Presentation: 协调端侧视觉（M2–M5）、流式音频识别（M6–M8）、
+ * Presentation: 协调端云切分视觉推理、流式音频识别（M6–M8）、
  * 1 秒多模态滑动对齐（M9）及面试实时/汇总反馈（M10）。
  */
-class VisionViewModel(private val container: AppContainer) : ViewModel() {
+class VisionViewModel(
+    private val container: AppContainer,
+    initialServerUrl: String = "http://10.0.2.2:8000"
+) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(VisionUiState())
+    private val _uiState = MutableStateFlow(VisionUiState(serverUrl = initialServerUrl))
     val uiState: StateFlow<VisionUiState> = _uiState.asStateFlow()
 
     val benchmark = container.createBenchmarkControl()
+    val visionRepository = container.createPartitionedVisionRepository()
     private val audio = container.createAudioCaptureManager()
     private val asr = container.createAsrRepository()
     private val aligner = container.createMultimodalAligner()
@@ -70,6 +79,21 @@ class VisionViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun updateServerUrl(url: String) {
+        _uiState.update { it.copy(serverUrl = url) }
+        syncPartitionConfig()
+    }
+
+    fun selectPartitionMode(mode: PartitionMode) {
+        _uiState.update { it.copy(partitionMode = mode) }
+        syncPartitionConfig()
+    }
+
+    fun selectNetworkProfile(profile: NetworkProfile) {
+        _uiState.update { it.copy(networkProfile = profile) }
+        syncPartitionConfig()
+    }
+
     fun selectScenario(scenario: String) {
         _uiState.update { it.copy(scenario = scenario) }
     }
@@ -80,10 +104,16 @@ class VisionViewModel(private val container: AppContainer) : ViewModel() {
 
     fun startBenchmark() {
         val current = _uiState.value
-        runCatching { benchmark.start(current.scenario, current.repeat) }
-            .onFailure { err ->
-                _uiState.update { it.copy(visionMessage = err.message ?: "实验启动失败") }
-            }
+        runCatching {
+            benchmark.start(
+                scene = current.scenario,
+                repeatCount = current.repeat,
+                mode = current.partitionMode,
+                profile = current.networkProfile
+            )
+        }.onFailure { err ->
+            _uiState.update { it.copy(visionMessage = err.message ?: "实验启动失败") }
+        }
     }
 
     fun stopBenchmark() {
@@ -92,6 +122,7 @@ class VisionViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setCameraRunning(running: Boolean) {
         if (running) {
+            syncPartitionConfig()
             ensureSessionStarted()
             _uiState.update { it.copy(cameraRunning = true, summary = null) }
         } else {
@@ -139,29 +170,18 @@ class VisionViewModel(private val container: AppContainer) : ViewModel() {
         _uiState.update { it.copy(audioRunning = true, summary = null, asrLatencyText = "初始化 ASR...") }
 
         asrExecutor.execute {
-            val initResult = asr.initialize()
-            initResult.onFailure { err ->
-                _uiState.update {
-                    it.copy(asrLatencyText = "ASR 未启用：${err.message}")
-                }
-            }.onSuccess {
-                _uiState.update { it.copy(asrLatencyText = "流式 ASR 已就绪（16kHz）") }
-            }
+            asr.initialize()
+                .onFailure { err -> _uiState.update { it.copy(asrLatencyText = "ASR 未启用：${err.message}") } }
+                .onSuccess { _uiState.update { it.copy(asrLatencyText = "流式 ASR 已就绪（16kHz）") } }
         }
 
         audio.start(
-            onStatus = { status ->
-                _uiState.update { it.copy(audioStatus = status) }
-            },
+            onStatus = { status -> _uiState.update { it.copy(audioStatus = status) } },
             onPcmChunk = { bytes, length, tsMs ->
                 asrExecutor.execute {
                     val floats = AudioPreprocessor.pcm16ToFloat(bytes, length)
                     asr.acceptAudio(floats, AudioPreprocessor.TARGET_SAMPLE_RATE, tsMs)
-                        .onSuccess { segment ->
-                            if (segment != null) {
-                                handleAsrSegment(segment)
-                            }
-                        }
+                        .onSuccess { segment -> if (segment != null) handleAsrSegment(segment) }
                 }
             }
         )
@@ -175,9 +195,7 @@ class VisionViewModel(private val container: AppContainer) : ViewModel() {
         audio.stop()
         asrExecutor.execute {
             asr.finishStream(SystemClock.elapsedRealtime()).onSuccess { segment ->
-                if (segment != null) {
-                    handleAsrSegment(segment)
-                }
+                if (segment != null) handleAsrSegment(segment)
             }
         }
         _uiState.update { it.copy(audioRunning = false) }
@@ -189,6 +207,17 @@ class VisionViewModel(private val container: AppContainer) : ViewModel() {
         benchmark.stop()
         _uiState.update { it.copy(cameraRunning = false, audioRunning = false) }
         maybeFinalizeSummary()
+    }
+
+    private fun syncPartitionConfig() {
+        val state = _uiState.value
+        viewModelScope.launch(container.dispatchers.io) {
+            visionRepository.updateNetworkConfig(
+                baseUrl = state.serverUrl,
+                mode = state.partitionMode,
+                profile = state.networkProfile
+            )
+        }
     }
 
     private fun handleAsrSegment(segment: AsrSegment) {
@@ -264,9 +293,12 @@ class VisionViewModel(private val container: AppContainer) : ViewModel() {
     }
 }
 
-class VisionViewModelFactory(private val container: AppContainer) : ViewModelProvider.Factory {
+class VisionViewModelFactory(
+    private val container: AppContainer,
+    private val initialServerUrl: String
+) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        return VisionViewModel(container) as T
+        return VisionViewModel(container, initialServerUrl) as T
     }
 }

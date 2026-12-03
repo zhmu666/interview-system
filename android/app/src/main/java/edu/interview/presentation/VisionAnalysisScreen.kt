@@ -2,7 +2,6 @@ package edu.interview.presentation
 
 import android.Manifest
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -23,6 +22,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.camera.view.transform.CoordinateTransform
 import androidx.camera.view.transform.ImageProxyTransformFactory
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,24 +55,30 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.interview.benchmark.BenchmarkControl
 import edu.interview.benchmark.VisionMetricsRecorder
+import edu.interview.data.vision.PartitionedVisionRepository
 import edu.interview.di.AppContainer
-import edu.interview.domain.repository.VisionRepository
-import edu.interview.vision.ImagePreprocessor
+import edu.interview.domain.model.NetworkProfile
+import edu.interview.domain.model.PartitionMode
 import edu.interview.vision.VisionResult
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Presentation: 实时视觉分析、流式语音识别与面试反馈展示页面。
+ * Presentation: 实时视觉分析、Part B 切分模式与带宽控制、流式语音识别与面试反馈展示页面。
  */
 @Composable
-fun VisionAnalysisScreen(back: () -> Unit) {
+fun VisionAnalysisScreen(
+    initialServerUrl: String = "http://10.0.2.2:8000",
+    back: () -> Unit
+) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
     val container = remember { AppContainer(context) }
-    val viewModel: VisionViewModel = viewModel(factory = VisionViewModelFactory(container))
+    val viewModel: VisionViewModel = viewModel(
+        factory = VisionViewModelFactory(container, initialServerUrl)
+    )
     val uiState by viewModel.uiState.collectAsState()
 
     val cameraPermission = rememberLauncherForActivityResult(
@@ -104,7 +111,30 @@ fun VisionAnalysisScreen(back: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Button(onClick = back) { Text("返回首页") }
-        Text("模拟面试实时分析与反馈", style = MaterialTheme.typography.titleLarge)
+        Text("模拟面试实时分析与计算切分", style = MaterialTheme.typography.titleLarge)
+
+        OutlinedTextField(
+            value = uiState.serverUrl,
+            onValueChange = viewModel::updateServerUrl,
+            label = { Text("服务端地址（用于远程/切分）") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            PartitionMode.entries.forEach { mode ->
+                TextButton(onClick = { viewModel.selectPartitionMode(mode) }) {
+                    Text(if (uiState.partitionMode == mode) "[${mode.label}]" else mode.label)
+                }
+            }
+        }
+
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            NetworkProfile.entries.forEach { profile ->
+                TextButton(onClick = { viewModel.selectNetworkProfile(profile) }) {
+                    Text(if (uiState.networkProfile == profile) "[${profile.label}]" else profile.label)
+                }
+            }
+        }
 
         Row {
             listOf("S1", "S2", "S3").forEach { item ->
@@ -134,7 +164,7 @@ fun VisionAnalysisScreen(back: () -> Unit) {
             CameraPreviewAndAnalyzer(
                 owner = owner,
                 mainExecutor = mainExecutor,
-                visionRepository = remember { container.createVisionRepository() },
+                visionRepository = viewModel.visionRepository,
                 benchmark = viewModel.benchmark,
                 onResult = viewModel::onVisionFrame,
                 onError = viewModel::onVisionError
@@ -235,7 +265,7 @@ fun VisionAnalysisScreen(back: () -> Unit) {
 private fun CameraPreviewAndAnalyzer(
     owner: LifecycleOwner,
     mainExecutor: Executor,
-    visionRepository: VisionRepository,
+    visionRepository: PartitionedVisionRepository,
     benchmark: BenchmarkControl,
     onResult: (VisionResult, String, String) -> Unit,
     onError: (String) -> Unit
@@ -312,7 +342,6 @@ private fun CameraPreviewAndAnalyzer(
 
                     analysisUseCase.setAnalyzer(executor) { frame ->
                         val receivedNs = SystemClock.elapsedRealtimeNanos()
-                        var bitmap: Bitmap? = null
                         try {
                             if (!alive.get() || !modelReady) return@setAnalyzer
                             if (firstStartNs == 0L) firstStartNs = receivedNs
@@ -321,22 +350,18 @@ private fun CameraPreviewAndAnalyzer(
                                 .apply { isUsingRotationDegrees = true }
                                 .getOutputTransform(frame)
 
-                            bitmap = ImagePreprocessor.convert(frame)
-                            val convertedNs = SystemClock.elapsedRealtimeNanos()
-
                             val timestampMs = maxOf(lastUptimeMs + 1, SystemClock.uptimeMillis())
                             lastUptimeMs = timestampMs
 
-                            val value = visionRepository.analyzeFrame(bitmap, timestampMs).getOrThrow()
+                            val partResult = visionRepository.analyzeProxy(frame, timestampMs).getOrThrow()
                             val inferredNs = SystemClock.elapsedRealtimeNanos()
                             frameCount++
 
+                            val value = partResult.visionResult
                             val fps = frameCount * 1e9 / (inferredNs - firstStartNs)
-                            val conversionMs = (convertedNs - receivedNs) / 1e6
-                            val inferenceMs = (inferredNs - convertedNs) / 1e6
                             val processingMs = (inferredNs - receivedNs) / 1e6
-                            val width = bitmap.width
-                            val height = bitmap.height
+                            val width = partResult.outputWidth
+                            val height = partResult.outputHeight
                             val cameraTs = frame.imageInfo.timestamp
                             val faceDetected = value.points.isNotEmpty()
 
@@ -351,8 +376,8 @@ private fun CameraPreviewAndAnalyzer(
                             if (!benchmark.isRunning()) {
                                 metrics?.record(
                                     timestamp = timestampMs,
-                                    conversionMs = conversionMs,
-                                    inferenceMs = inferenceMs,
+                                    conversionMs = partResult.localConversionMs,
+                                    inferenceMs = value.inferenceMs,
                                     totalMs = processingMs,
                                     faceDetected = faceDetected,
                                     width = width,
@@ -374,31 +399,37 @@ private fun CameraPreviewAndAnalyzer(
                                 }
 
                                 val msg = if (faceDetected) {
-                                    "检测到 ${value.points.size} 个关键点（最多一脸）"
+                                    "[${partResult.mode.label}] 检测到 ${value.points.size} 个关键点"
                                 } else {
-                                    "未检测到人脸"
+                                    "[${partResult.mode.label}] 未检测到人脸"
                                 }
 
                                 Choreographer.getInstance().postFrameCallback {
                                     if (!alive.get()) return@postFrameCallback
                                     val renderedNs = SystemClock.elapsedRealtimeNanos()
                                     val e2eMs = (renderedNs - receivedNs) / 1e6
-                                    val timeText = "转换 %.1fms / 推理 %.1fms / 处理 %.1fms / 端到端 %.1fms / FPS %.1f"
-                                        .format(conversionMs, inferenceMs, processingMs, e2eMs, fps)
+                                    val uploadKb = partResult.uploadBytes / 1024.0
+                                    val timeText = "端到端 %.1fms | 处理 %.1fms | 网络 %.1fms | 上传 %.1fKB/帧 | FPS %.1f"
+                                        .format(e2eMs, processingMs, partResult.networkRoundtripMs, uploadKb, fps)
                                     onResult(value, msg, timeText)
                                     benchmark.record(
                                         receiveNs = receivedNs,
                                         inferredNs = inferredNs,
                                         renderedNs = renderedNs,
                                         cameraTimestampNs = cameraTs,
-                                        conversionMs = conversionMs,
+                                        conversionMs = partResult.localConversionMs,
                                         inferenceMs = value.inferenceMs,
                                         m4Ms = value.m4Ms,
                                         m5Ms = value.m5Ms,
                                         faceDetected = faceDetected,
                                         failed = false,
                                         width = width,
-                                        height = height
+                                        height = height,
+                                        networkRttMs = partResult.networkRoundtripMs,
+                                        remoteComputeMs = partResult.remoteComputeMs,
+                                        simulatedNetworkMs = partResult.simulatedNetworkMs,
+                                        uploadBytes = partResult.uploadBytes,
+                                        downloadBytes = partResult.downloadBytes
                                     )
                                 }
                             }
@@ -421,7 +452,6 @@ private fun CameraPreviewAndAnalyzer(
                                 if (alive.get()) onError("分析失败：${e.message}")
                             }
                         } finally {
-                            bitmap?.recycle()
                             frame.close()
                         }
                     }
