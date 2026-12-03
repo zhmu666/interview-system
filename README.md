@@ -54,8 +54,7 @@ interview-system/
 │  ├─ scripts/                                # ADB 资源监测、汇总统计、最小割求解与绘图脚本
 │  └─ results/
 │     ├─ raw/                                 # 真机原始实验数据（CSV + 元数据 + 切换日志）
-│     ├─ summary/                             # 汇总指标表与最小割求解结果
-│     └─ charts/                              # 自动生成的性能与对比图表
+│     └─ summary/                             # 汇总指标表与最小割求解结果
 └─ docs/                                      # 技术设计方案、实验报告与图表素材
    ├─ midterm_performance_results.md          # Part A 单机性能基线报告（9 轮）
    ├─ part_b_design.md                        # Part B 切分与限速网关详细设计
@@ -64,11 +63,11 @@ interview-system/
    └─ report-assets/                          # 架构图、基线图、对比图与动态时间线图
 ```
 
-## 3. 环境配置与快速启动
+## 3. 环境配置与快速启动（以下命令均从仓库根目录执行）
 
 ### 3.1 Python 服务端
 
-建议使用 Python 3.12+，在项目根目录创建独立虚拟环境并安装依赖：
+建议使用 Python 3.12+，创建虚拟环境并安装依赖（若国内下载较慢可加 `-i https://pypi.tuna.tsinghua.edu.cn/simple`）：
 
 ```powershell
 python -m venv server/.venv
@@ -78,31 +77,35 @@ server/.venv/Scripts/python -m pip install -r server/requirements.txt
 启动服务端（监听 `0.0.0.0:8000`）：
 
 ```powershell
-Set-Location server
-.venv/Scripts/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+server/.venv/Scripts/python -m uvicorn app.main:app --app-dir server --host 0.0.0.0 --port 8000
 ```
 
-运行服务端单元测试：
+另开终端运行服务端单元测试：
 
 ```powershell
-Set-Location server
+Push-Location server
 .venv/Scripts/python -m pytest -q
+Pop-Location
 ```
 
-Swagger 接口文档地址：`http://127.0.0.1:8000/docs`
+- **模型路径提示**：服务端默认读取仓库内的 `android/app/src/main/assets/face_landmarker.task`；若将 `server/` 单独部署到云服务器，需一并携带该模型文件并保证相对路径一致或调整 `server/app/services/vision_service.py` 中的 `DEFAULT_MODEL_PATH`
+- Swagger 接口文档地址：`http://127.0.0.1:8000/docs`
 
 ### 3.2 Android 客户端
 
-- **环境要求**：JDK 17 或 JDK 21、Android SDK 35、Build-Tools 34、Gradle 8.9
-- **本地 SDK 配置**：在 `android/local.properties` 中设置 `sdk.dir` 指向本机 Android SDK 目录；`android/settings.gradle.kts` 已内置阿里云与腾讯云 Maven 镜像加速
+- **环境要求**：JDK 17 或 JDK 21（Gradle 8.9 最高支持 JDK 21，请勿使用 JDK 25 作为 Gradle JVM）、Android SDK 35、Build-Tools 34、Gradle 8.9
+- **本地 SDK 配置**：在 `android/local.properties` 中设置 `sdk.dir`（例如 `sdk.dir=D\:\\Android`）；`android/settings.gradle.kts` 已内置阿里云与腾讯云 Maven 镜像
 - **运行单元测试与编译 Debug APK**：
+  - 推荐直接用 **Android Studio** 打开 `android/` 目录同步并构建
+  - 若在命令行构建，直接执行（若本机 `.\gradlew.bat` 在线下载 Gradle 8.9 遇到网络/SSL 拦截，可改用本地已解压的 `gradle-8.9\bin\gradle.bat`）：
 
 ```powershell
-Set-Location android
+Push-Location android
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --console=plain
+Pop-Location
 ```
 
-- **真机安装与 USB 联调**：
+- **真机安装与 USB 联调**（若 `adb` 未加入系统 `PATH`，请替换为 `<AndroidSDK>\platform-tools\adb.exe`）：
 
 ```powershell
 adb reverse tcp:8000 tcp:8000
@@ -112,32 +115,30 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
   - 在 App 首页“服务端地址”输入 `http://127.0.0.1:8000`（走 USB 隧道）或电脑局域网 IP，点击“测试服务连接 / 查询模块”确认连通后进入实时分析页
   - **可选端侧流式语音识别模型（M8）**：将 `sherpa-onnx` 中文流式 Zipformer 模型文件（`encoder.int8.onnx`、`decoder.onnx`、`joiner.onnx`、`tokens.txt`）放入 `android/app/src/main/assets/sherpa-onnx-streaming-zipformer-zh/` 后重新编译，或推送至设备应用私有目录 `files/models/sherpa-onnx-streaming-zipformer-zh/`
 
-## 4. 计算切分与实验复现命令
+## 4. 计算切分与实验复现命令（均从仓库根目录执行）
 
-### 4.1 真机实验采集与汇总
-
-1. 在电脑端启动资源监测脚本等待手机实验开始：
+1. 在电脑端启动资源监测脚本等待手机实验开始（`--adb` 可按需指定 `adb.exe` 完整路径）：
 
 ```powershell
-python experiments/scripts/run_adb_monitor.py --serial <DEVICE_SERIAL> --out experiments/results/raw
+server/.venv/Scripts/python experiments/scripts/run_adb_monitor.py --adb adb --serial <DEVICE_SERIAL> --out experiments/results/raw
 ```
 
 2. 在手机/平板选择切分模式（`全本地` / `全远程` / `M2后切分` / `M3后切分`）、网络档位（`局域网无限制` / `WiFi 20M` / `4G 5M` / `弱网 1M`）与场景（`S1`/`S2`/`S3`），点击“开始5+60秒实验”
 3. 拉取手机 `Documents/<RUN_ID>/` 下的 `vision_frames.csv`、`run_metadata.json`（及动态模式下的 `partition_switches.csv`）至 `experiments/results/raw/<RUN_ID>/`
-4. 运行指标汇总、最小割求解与图表生成：
+4. 使用 `server/.venv/Scripts/python`（已包含 `matplotlib`）运行指标汇总、最小割求解与图表生成：
 
 ```powershell
-python experiments/scripts/analyze_results.py
-python experiments/scripts/solve_min_cut.py --config experiments/results/summary/partb_profiling.json
-python experiments/scripts/generate_charts.py
-python experiments/scripts/generate_partb_charts.py
-python experiments/scripts/generate_partc_timeline.py experiments/results/raw/<PARTC_RUN_ID>
+server/.venv/Scripts/python experiments/scripts/analyze_results.py
+server/.venv/Scripts/python experiments/scripts/solve_min_cut.py --config experiments/results/summary/partb_profiling.json
+server/.venv/Scripts/python experiments/scripts/generate_charts.py
+server/.venv/Scripts/python experiments/scripts/generate_partb_charts.py
+server/.venv/Scripts/python experiments/scripts/generate_partc_timeline.py experiments/results/raw/<PARTC_RUN_ID>
 ```
 
 5. 运行实验脚本单元测试：
 
 ```powershell
-python -m unittest discover -s experiments/scripts -p "test_*.py" -v
+server/.venv/Scripts/python -m unittest discover -s experiments/scripts -p "test_*.py" -v
 ```
 
 ## 5. 文档与实验产物索引

@@ -7,8 +7,8 @@
     "remote_all_ms": 63.22,
     "optimal_ms": 40.03,
     "optimal_assignment": {
-      "M10": "local",
       "M1": "local",
+      "M10": "local",
       "M2": "local",
       "M3": "local",
       "M4": "local",
@@ -23,8 +23,8 @@
     "remote_all_ms": 183.72,
     "optimal_ms": 40.03,
     "optimal_assignment": {
-      "M10": "local",
       "M1": "local",
+      "M10": "local",
       "M2": "local",
       "M3": "local",
       "M4": "local",
@@ -39,8 +39,8 @@
     "remote_all_ms": 706.36,
     "optimal_ms": 40.03,
     "optimal_assignment": {
-      "M10": "local",
       "M1": "local",
+      "M10": "local",
       "M2": "local",
       "M3": "local",
       "M4": "local",
