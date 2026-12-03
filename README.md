@@ -24,7 +24,6 @@
 ```text
 interview-system/
 ├─ README.md                                  # 项目总览、构建运行与实验复现指南
-├─ AGENTS.md                                  # 项目级开发规范与代码风格技能引导
 ├─ contracts/                                 # 双端接口契约与 M1-M10 元数据定义
 │  ├─ api.md
 │  └─ modules.json
