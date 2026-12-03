@@ -1,0 +1,30 @@
+{
+  "device": "vivo V2307A (SM8650)",
+  "local_ms": {
+    "M1": 2.0,
+    "M2": 4.06,
+    "M3": 23.93,
+    "M4": 0.07,
+    "M5": 0.08,
+    "M10": 9.89
+  },
+  "remote_ms": {
+    "M2": 2.50,
+    "M3": 8.15,
+    "M4": 0.44,
+    "M5": 0.08
+  },
+  "edge_bytes": {
+    "M1->M2": 62362,
+    "M2->M3": 22323,
+    "M3->M4": 29000,
+    "M3->M5": 3356,
+    "M4->M10": 350,
+    "M5->M10": 200
+  },
+  "profiles": [
+    { "name": "WIFI_20M", "bandwidth_mbps": 20.0, "rtt_ms": 10.0 },
+    { "name": "4G_5M", "bandwidth_mbps": 5.0, "rtt_ms": 40.0 },
+    { "name": "WEAK_1M", "bandwidth_mbps": 1.0, "rtt_ms": 120.0 }
+  ]
+}

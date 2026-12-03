@@ -1,0 +1,50 @@
+[
+  {
+    "profile": "WIFI_20M",
+    "bandwidth_mbps": 20.0,
+    "rtt_ms": 10.0,
+    "local_all_ms": 40.03,
+    "remote_all_ms": 63.22,
+    "optimal_ms": 40.03,
+    "optimal_assignment": {
+      "M10": "local",
+      "M1": "local",
+      "M2": "local",
+      "M3": "local",
+      "M4": "local",
+      "M5": "local"
+    }
+  },
+  {
+    "profile": "4G_5M",
+    "bandwidth_mbps": 5.0,
+    "rtt_ms": 40.0,
+    "local_all_ms": 40.03,
+    "remote_all_ms": 183.72,
+    "optimal_ms": 40.03,
+    "optimal_assignment": {
+      "M10": "local",
+      "M1": "local",
+      "M2": "local",
+      "M3": "local",
+      "M4": "local",
+      "M5": "local"
+    }
+  },
+  {
+    "profile": "WEAK_1M",
+    "bandwidth_mbps": 1.0,
+    "rtt_ms": 120.0,
+    "local_all_ms": 40.03,
+    "remote_all_ms": 706.36,
+    "optimal_ms": 40.03,
+    "optimal_assignment": {
+      "M10": "local",
+      "M1": "local",
+      "M2": "local",
+      "M3": "local",
+      "M4": "local",
+      "M5": "local"
+    }
+  }
+]
