@@ -107,3 +107,29 @@ data class InterviewSummary(
     val timeline: List<AlignedWindowSample>,
     val fullTranscript: String
 )
+
+/**
+ * Domain: Part C 运行时状态遥测快照（网络、电量、负载/热状态）。
+ */
+data class RuntimeTelemetry(
+    val timestampMs: Long,
+    val networkAvailable: Boolean,
+    val rttMs: Double?,
+    val batteryPct: Int,
+    val isCharging: Boolean,
+    val thermalStatus: Int,
+    val localAvgMs: Double?,
+    val simulatedLowBattery: Boolean = false
+)
+
+/**
+ * Domain: Part C 运行时重切分事件记录。
+ */
+data class PartitionSwitchEvent(
+    val timestampMs: Long,
+    val fromMode: PartitionMode,
+    val toMode: PartitionMode,
+    val reason: String,
+    val rttMs: Double?,
+    val batteryPct: Int
+)

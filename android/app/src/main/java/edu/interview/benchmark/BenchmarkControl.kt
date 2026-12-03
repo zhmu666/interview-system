@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import edu.interview.domain.model.NetworkProfile
 import edu.interview.domain.model.PartitionMode
+import edu.interview.domain.model.PartitionSwitchEvent
 import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.File
@@ -24,6 +25,7 @@ class BenchmarkControl(private val context: Context) {
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var writer: BufferedWriter? = null
+    private var switchWriter: BufferedWriter? = null
     private var proxyW = 0
     private var proxyH = 0
     private var bitmapW = 0
@@ -74,10 +76,14 @@ class BenchmarkControl(private val context: Context) {
         thermalBefore = queryThermalStatus()
 
         val csvWriter = File(runFolder, "vision_frames.csv").bufferedWriter()
+        val swWriter = File(runFolder, "partition_switches.csv").bufferedWriter()
         writer = csvWriter
+        switchWriter = swWriter
         ioExecutor.execute {
             csvWriter.write(CSV_HEADER)
             csvWriter.flush()
+            swWriter.write("timestamp_ns,from_mode,to_mode,reason,rtt_ms,battery_pct\n")
+            swWriter.flush()
         }
         writeMetadata(complete = false)
         status = "预热5秒 → 测量60秒：$runId"
@@ -93,6 +99,20 @@ class BenchmarkControl(private val context: Context) {
             bitmapH = bh
             rotation = angle
             writeMetadata(complete = false)
+        }
+    }
+
+    @Synchronized
+    fun recordSwitch(event: PartitionSwitchEvent) {
+        val currentSwitchWriter = switchWriter ?: return
+        val tsNs = SystemClock.elapsedRealtimeNanos()
+        val safeReason = event.reason.replace(',', '；')
+        val line = "$tsNs,${event.fromMode.name},${event.toMode.name},$safeReason,${event.rttMs ?: ""},${event.batteryPct}\n"
+        ioExecutor.execute {
+            runCatching {
+                currentSwitchWriter.write(line)
+                currentSwitchWriter.flush()
+            }
         }
     }
 
@@ -114,7 +134,8 @@ class BenchmarkControl(private val context: Context) {
         remoteComputeMs: Double = 0.0,
         simulatedNetworkMs: Double = 0.0,
         uploadBytes: Int = 0,
-        downloadBytes: Int = 0
+        downloadBytes: Int = 0,
+        actualMode: PartitionMode = partitionMode
     ) {
         val currentWriter = writer ?: return
         val elapsedSec = (inferredNs - startNs) / 1e9
@@ -126,7 +147,7 @@ class BenchmarkControl(private val context: Context) {
             return
         }
 
-        status = "正式测量 %.0f/60秒 [${partitionMode.label}]".format(elapsedSec - 5.0)
+        status = "正式测量 %.0f/60秒 [${actualMode.label}]".format(elapsedSec - 5.0)
         val endNs = if (renderedNs >= receiveNs) renderedNs else inferredNs
         val intervalStr = if (previousResultNs == 0L || failed) {
             ""
@@ -143,7 +164,7 @@ class BenchmarkControl(private val context: Context) {
             append(runId).append(',')
             append(scenario).append(',')
             append(repeat).append(',')
-            append(partitionMode.name).append(',')
+            append(actualMode.name).append(',')
             append(networkProfile.wireName).append(',')
             append(endNs).append(',')
             append(cameraTimestampNs).append(',')
@@ -188,11 +209,15 @@ class BenchmarkControl(private val context: Context) {
     @Synchronized
     fun stop(complete: Boolean = false) {
         val closingWriter = writer ?: return
+        val closingSwitchWriter = switchWriter
         writer = null
+        switchWriter = null
         ioExecutor.execute {
             runCatching {
                 closingWriter.flush()
                 closingWriter.close()
+                closingSwitchWriter?.flush()
+                closingSwitchWriter?.close()
             }
         }
         writeMetadata(complete = complete)

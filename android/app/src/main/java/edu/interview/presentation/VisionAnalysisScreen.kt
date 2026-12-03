@@ -36,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -58,14 +60,14 @@ import edu.interview.benchmark.VisionMetricsRecorder
 import edu.interview.data.vision.PartitionedVisionRepository
 import edu.interview.di.AppContainer
 import edu.interview.domain.model.NetworkProfile
+import edu.interview.domain.model.PartitionFrameResult
 import edu.interview.domain.model.PartitionMode
-import edu.interview.vision.VisionResult
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Presentation: 实时视觉分析、Part B 切分模式与带宽控制、流式语音识别与面试反馈展示页面。
+ * Presentation: 实时视觉分析、Part B 切分与 Part C 动态自适应调度展示页面。
  */
 @Composable
 fun VisionAnalysisScreen(
@@ -111,7 +113,7 @@ fun VisionAnalysisScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Button(onClick = back) { Text("返回首页") }
-        Text("模拟面试实时分析与计算切分", style = MaterialTheme.typography.titleLarge)
+        Text("模拟面试实时分析与动态切分", style = MaterialTheme.typography.titleLarge)
 
         OutlinedTextField(
             value = uiState.serverUrl,
@@ -120,10 +122,50 @@ fun VisionAnalysisScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Part C 运行时动态自适应 (Auto)")
+                    Switch(
+                        checked = uiState.autoAdaptive,
+                        onCheckedChange = viewModel::toggleAutoAdaptive
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("模拟低电量/高负载（触发卸载）")
+                    Switch(
+                        checked = uiState.simulatedLowBattery,
+                        onCheckedChange = viewModel::toggleSimulatedLowBattery
+                    )
+                }
+                val tel = uiState.telemetry
+                Text(
+                    "当前执行：[${uiState.partitionMode.label}] | 电量 ${tel?.batteryPct ?: "--"}% | " +
+                        "RTT ${tel?.rttMs?.let { "%.0fms".format(it) } ?: "--"} | " +
+                        "温控 ${tel?.thermalStatus ?: "--"}"
+                )
+                uiState.switchLogs.forEach { log ->
+                    Text(log, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             PartitionMode.entries.forEach { mode ->
                 TextButton(onClick = { viewModel.selectPartitionMode(mode) }) {
-                    Text(if (uiState.partitionMode == mode) "[${mode.label}]" else mode.label)
+                    val selected = !uiState.autoAdaptive && uiState.partitionMode == mode
+                    Text(if (selected) "[${mode.label}]" else mode.label)
                 }
             }
         }
@@ -166,7 +208,7 @@ fun VisionAnalysisScreen(
                 mainExecutor = mainExecutor,
                 visionRepository = viewModel.visionRepository,
                 benchmark = viewModel.benchmark,
-                onResult = viewModel::onVisionFrame,
+                onResult = viewModel::onPartitionedFrame,
                 onError = viewModel::onVisionError
             )
         }
@@ -267,7 +309,7 @@ private fun CameraPreviewAndAnalyzer(
     mainExecutor: Executor,
     visionRepository: PartitionedVisionRepository,
     benchmark: BenchmarkControl,
-    onResult: (VisionResult, String, String) -> Unit,
+    onResult: (PartitionFrameResult, String, String) -> Unit,
     onError: (String) -> Unit
 ) {
     AndroidView(
@@ -411,7 +453,7 @@ private fun CameraPreviewAndAnalyzer(
                                     val uploadKb = partResult.uploadBytes / 1024.0
                                     val timeText = "端到端 %.1fms | 处理 %.1fms | 网络 %.1fms | 上传 %.1fKB/帧 | FPS %.1f"
                                         .format(e2eMs, processingMs, partResult.networkRoundtripMs, uploadKb, fps)
-                                    onResult(value, msg, timeText)
+                                    onResult(partResult, msg, timeText)
                                     benchmark.record(
                                         receiveNs = receivedNs,
                                         inferredNs = inferredNs,
@@ -429,7 +471,8 @@ private fun CameraPreviewAndAnalyzer(
                                         remoteComputeMs = partResult.remoteComputeMs,
                                         simulatedNetworkMs = partResult.simulatedNetworkMs,
                                         uploadBytes = partResult.uploadBytes,
-                                        downloadBytes = partResult.downloadBytes
+                                        downloadBytes = partResult.downloadBytes,
+                                        actualMode = partResult.mode
                                     )
                                 }
                             }

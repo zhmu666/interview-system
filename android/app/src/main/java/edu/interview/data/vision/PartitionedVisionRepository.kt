@@ -39,13 +39,22 @@ class PartitionedVisionRepository(private val context: Context) {
         }
     }
 
-    fun updateNetworkConfig(baseUrl: String, mode: PartitionMode, profile: NetworkProfile) {
+    fun updateNetworkConfig(
+        baseUrl: String,
+        mode: PartitionMode,
+        profile: NetworkProfile,
+        keepAlive: Boolean = false
+    ) {
         serverBaseUrl = baseUrl
         partitionMode = mode
         networkProfile = profile
-        if (mode != PartitionMode.LOCAL_ALL) {
+        if (mode != PartitionMode.LOCAL_ALL || keepAlive) {
             runCatching { remoteClient.connect(baseUrl, profile) }
         }
+    }
+
+    fun probeRttMs(): Double? {
+        return remoteClient.ping(serverBaseUrl, networkProfile)
     }
 
     fun analyzeProxy(frame: ImageProxy, uptimeMs: Long): Result<PartitionFrameResult> = runCatching {

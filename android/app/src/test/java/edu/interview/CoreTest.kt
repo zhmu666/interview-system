@@ -5,7 +5,10 @@ import edu.interview.data.vision.RemoteVisionClient
 import edu.interview.domain.model.AlertType
 import edu.interview.domain.model.AlignedWindowSample
 import edu.interview.domain.model.AsrSegment
+import edu.interview.domain.model.PartitionMode
+import edu.interview.domain.model.RuntimeTelemetry
 import edu.interview.domain.model.VisionFrameSample
+import edu.interview.domain.usecase.AdaptivePartitionDecider
 import edu.interview.domain.usecase.AudioPreprocessor
 import edu.interview.domain.usecase.InterviewFeedbackEngine
 import edu.interview.domain.usecase.MultimodalAligner
@@ -159,5 +162,34 @@ class CoreTest {
             "wss://api.example.com/ws/v1/vision",
             RemoteVisionClient.toWsUrl("https://api.example.com")
         )
+    }
+
+    @Test
+    fun adaptiveDecider_offloadsOnLowBatteryAndFallsBackOnWeakNetwork() {
+        val decider = AdaptivePartitionDecider()
+        val goodLowBat = RuntimeTelemetry(
+            timestampMs = 1000L,
+            networkAvailable = true,
+            rttMs = 65.0,
+            batteryPct = 18,
+            isCharging = false,
+            thermalStatus = 0,
+            localAvgMs = 30.0
+        )
+        assertNull(decider.decide(PartitionMode.LOCAL_ALL, goodLowBat))
+        val offload = decider.decide(
+            PartitionMode.LOCAL_ALL,
+            goodLowBat.copy(timestampMs = 3000L)
+        )
+        assertEquals(PartitionMode.SPLIT_AFTER_M2, offload?.toMode)
+
+        // Within 5s cooldown, weak network streak=2 still triggers emergency fallback
+        val weak = goodLowBat.copy(timestampMs = 4000L, rttMs = 220.0)
+        assertNull(decider.decide(PartitionMode.SPLIT_AFTER_M2, weak))
+        val fallback = decider.decide(
+            PartitionMode.SPLIT_AFTER_M2,
+            weak.copy(timestampMs = 5000L)
+        )
+        assertEquals(PartitionMode.LOCAL_ALL, fallback?.toMode)
     }
 }

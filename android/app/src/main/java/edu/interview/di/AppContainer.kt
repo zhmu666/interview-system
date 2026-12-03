@@ -3,11 +3,13 @@ package edu.interview.di
 import android.content.Context
 import edu.interview.benchmark.BenchmarkControl
 import edu.interview.capture.AudioCaptureManager
+import edu.interview.data.adaptive.RuntimeStateMonitor
 import edu.interview.data.audio.SherpaOnnxAsrRepository
 import edu.interview.data.vision.LocalVisionRepository
 import edu.interview.data.vision.PartitionedVisionRepository
 import edu.interview.domain.repository.AsrRepository
 import edu.interview.domain.repository.VisionRepository
+import edu.interview.domain.usecase.AdaptivePartitionDecider
 import edu.interview.domain.usecase.InterviewFeedbackEngine
 import edu.interview.domain.usecase.MultimodalAligner
 import kotlinx.coroutines.CoroutineDispatcher
@@ -44,4 +46,8 @@ class AppContainer(context: Context) {
     fun createMultimodalAligner(): MultimodalAligner = MultimodalAligner()
 
     fun createFeedbackEngine(): InterviewFeedbackEngine = InterviewFeedbackEngine()
+
+    fun createRuntimeStateMonitor(): RuntimeStateMonitor = RuntimeStateMonitor(appContext)
+
+    fun createAdaptiveDecider(): AdaptivePartitionDecider = AdaptivePartitionDecider()
 }

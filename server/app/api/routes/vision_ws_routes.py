@@ -34,12 +34,25 @@ async def vision_partition_ws(websocket: WebSocket) -> None:
 
             if "text" in message and message["text"] is not None:
                 data = json.loads(message["text"])
-                if data.get("type") == "config":
+                msg_type = data.get("type")
+                if msg_type == "config":
                     profile = NetworkProfile(data.get("network_profile", "UNLIMITED"))
                     simulator.set_profile(profile)
                     await websocket.send_text(
                         json.dumps(
                             {"type": "config_ack", "network_profile": profile.value}
+                        )
+                    )
+                elif msg_type == "ping":
+                    await simulator.apply_uplink_delay(16)
+                    await simulator.apply_downlink_delay(32)
+                    await websocket.send_text(
+                        json.dumps(
+                            {
+                                "type": "pong",
+                                "client_ts_ns": data.get("client_ts_ns", 0),
+                                "network_profile": simulator.profile.value,
+                            }
                         )
                     )
                 continue

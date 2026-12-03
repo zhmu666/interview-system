@@ -39,6 +39,7 @@ class RemoteVisionClient {
 
     private val frameCounter = AtomicInteger(0)
     private val pending = ConcurrentHashMap<Int, CompletableFuture<RemoteInferencePayload>>()
+    private val pendingPings = ConcurrentHashMap<Long, CompletableFuture<Double>>()
 
     @Volatile
     private var webSocket: WebSocket? = null
@@ -67,7 +68,15 @@ class RemoteVisionClient {
 
                 override fun onMessage(ws: WebSocket, text: String) {
                     val json = JSONObject(text)
-                    if (json.has("type")) return
+                    val type = json.optString("type", "")
+                    if (type == "pong") {
+                        val ts = json.optLong("client_ts_ns", 0L)
+                        val pingFuture = pendingPings.remove(ts) ?: return
+                        val rttMs = (android.os.SystemClock.elapsedRealtimeNanos() - ts) / 1e6
+                        pingFuture.complete(rttMs)
+                        return
+                    }
+                    if (type.isNotEmpty()) return
                     if (json.has("error")) {
                         val errMsg = json.optString("error", "服务端推理错误")
                         pending.values.forEach { it.completeExceptionally(IllegalStateException(errMsg)) }
@@ -131,10 +140,34 @@ class RemoteVisionClient {
         return future.get(8, TimeUnit.SECONDS)
     }
 
+    /**
+     * 发送轻量 16 字节 Ping 探针，测量当前端云 WebSocket 往返 RTT（ms）。
+     */
+    fun ping(baseHttpUrl: String, profile: NetworkProfile, timeoutMs: Long = 2000L): Double? {
+        return runCatching {
+            connect(baseHttpUrl, profile)
+            val ws = webSocket ?: return null
+            val ts = android.os.SystemClock.elapsedRealtimeNanos()
+            val future = CompletableFuture<Double>()
+            pendingPings[ts] = future
+            val msg = JSONObject()
+                .put("type", "ping")
+                .put("client_ts_ns", ts)
+                .toString()
+            if (!ws.send(msg)) {
+                pendingPings.remove(ts)
+                return null
+            }
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        }.getOrNull()
+    }
+
     @Synchronized
     fun close() {
         pending.values.forEach { it.cancel(true) }
         pending.clear()
+        pendingPings.values.forEach { it.cancel(true) }
+        pendingPings.clear()
         webSocket?.close(1000, "closed")
         webSocket = null
         currentUrl = ""

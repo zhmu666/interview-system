@@ -116,3 +116,12 @@ def test_ws_vision_remote_image_blank_frame():
             assert resp["mode"] == "SPLIT_AFTER_M2"
             assert resp["face_detected"] is False
             assert resp["m3_ms"] >= 0.0
+
+
+def test_ws_vision_ping_pong():
+    with TestClient(app) as ws_client:
+        with ws_client.websocket_connect("/ws/v1/vision") as ws:
+            ws.send_text(json.dumps({"type": "ping", "client_ts_ns": 42}))
+            pong = json.loads(ws.receive_text())
+            assert pong["type"] == "pong"
+            assert pong["client_ts_ns"] == 42

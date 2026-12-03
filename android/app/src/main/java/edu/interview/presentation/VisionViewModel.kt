@@ -9,7 +9,10 @@ import edu.interview.domain.model.AsrSegment
 import edu.interview.domain.model.FeedbackAlert
 import edu.interview.domain.model.InterviewSummary
 import edu.interview.domain.model.NetworkProfile
+import edu.interview.domain.model.PartitionFrameResult
 import edu.interview.domain.model.PartitionMode
+import edu.interview.domain.model.PartitionSwitchEvent
+import edu.interview.domain.model.RuntimeTelemetry
 import edu.interview.domain.model.VisionFrameSample
 import edu.interview.domain.usecase.AudioPreprocessor
 import edu.interview.vision.VisionResult
@@ -21,15 +24,22 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Presentation: 视觉分析、Part B 切分配置、流式语音识别与多模态训练反馈页面状态。
+ * Presentation: 视觉分析、Part B 切分配置、Part C 运行时动态自适应、流式语音识别与反馈状态。
  */
 data class VisionUiState(
     val serverUrl: String = "http://10.0.2.2:8000",
+    val autoAdaptive: Boolean = false,
+    val simulatedLowBattery: Boolean = false,
     val partitionMode: PartitionMode = PartitionMode.LOCAL_ALL,
     val networkProfile: NetworkProfile = NetworkProfile.UNLIMITED,
+    val telemetry: RuntimeTelemetry? = null,
+    val switchLogs: List<String> = emptyList(),
     val scenario: String = "S1",
     val repeat: Int = 1,
     val benchStatus: String = "实验未开始",
@@ -46,8 +56,7 @@ data class VisionUiState(
 )
 
 /**
- * Presentation: 协调端云切分视觉推理、流式音频识别（M6–M8）、
- * 1 秒多模态滑动对齐（M9）及面试实时/汇总反馈（M10）。
+ * Presentation: 协调端云切分、Part C 动态重切分调度、流式音频识别与多模态反馈。
  */
 class VisionViewModel(
     private val container: AppContainer,
@@ -59,6 +68,8 @@ class VisionViewModel(
 
     val benchmark = container.createBenchmarkControl()
     val visionRepository = container.createPartitionedVisionRepository()
+    private val stateMonitor = container.createRuntimeStateMonitor()
+    private val decider = container.createAdaptiveDecider()
     private val audio = container.createAudioCaptureManager()
     private val asr = container.createAsrRepository()
     private val aligner = container.createMultimodalAligner()
@@ -66,15 +77,25 @@ class VisionViewModel(
     private val asrExecutor = Executors.newSingleThreadExecutor()
 
     private var alignJob: Job? = null
+    private var adaptiveJob: Job? = null
     private var sessionStartMs: Long = 0L
     private val committedTranscript = StringBuilder()
 
     init {
+        stateMonitor.start()
         viewModelScope.launch {
             while (isActive) {
                 benchmark.tick()
                 _uiState.update { it.copy(benchStatus = benchmark.status) }
                 delay(250)
+            }
+        }
+        viewModelScope.launch {
+            stateMonitor.telemetry.collect { snap ->
+                _uiState.update { it.copy(telemetry = snap) }
+                if (_uiState.value.autoAdaptive && _uiState.value.cameraRunning) {
+                    evaluateAdaptiveSwitch(snap)
+                }
             }
         }
     }
@@ -84,8 +105,27 @@ class VisionViewModel(
         syncPartitionConfig()
     }
 
+    fun toggleAutoAdaptive(enabled: Boolean) {
+        decider.reset()
+        _uiState.update { it.copy(autoAdaptive = enabled) }
+        syncPartitionConfig()
+        if (enabled) {
+            startAdaptiveLoop()
+        } else {
+            adaptiveJob?.cancel()
+            adaptiveJob = null
+        }
+    }
+
+    fun toggleSimulatedLowBattery(enabled: Boolean) {
+        stateMonitor.setSimulatedLowBattery(enabled)
+        _uiState.update { it.copy(simulatedLowBattery = enabled) }
+    }
+
     fun selectPartitionMode(mode: PartitionMode) {
-        _uiState.update { it.copy(partitionMode = mode) }
+        _uiState.update { it.copy(autoAdaptive = false, partitionMode = mode) }
+        adaptiveJob?.cancel()
+        adaptiveJob = null
         syncPartitionConfig()
     }
 
@@ -125,8 +165,13 @@ class VisionViewModel(
             syncPartitionConfig()
             ensureSessionStarted()
             _uiState.update { it.copy(cameraRunning = true, summary = null) }
+            if (_uiState.value.autoAdaptive) {
+                startAdaptiveLoop()
+            }
         } else {
             benchmark.stop()
+            adaptiveJob?.cancel()
+            adaptiveJob = null
             _uiState.update {
                 it.copy(
                     cameraRunning = false,
@@ -142,7 +187,16 @@ class VisionViewModel(
         _uiState.update { it.copy(visionMessage = "摄像头权限被拒绝，请在设置中授权") }
     }
 
-    fun onVisionFrame(value: VisionResult, msg: String, timeText: String) {
+    fun onPartitionedFrame(partResult: PartitionFrameResult, msg: String, timeText: String) {
+        val value = partResult.visionResult
+        if (partResult.mode == PartitionMode.LOCAL_ALL) {
+            stateMonitor.recordLocalProcessingSample(
+                partResult.localConversionMs + partResult.localInferenceMs
+            )
+        } else {
+            stateMonitor.recordRttSample(partResult.networkRoundtripMs)
+        }
+
         val nowMs = SystemClock.elapsedRealtime()
         aligner.recordVision(
             VisionFrameSample(
@@ -205,8 +259,48 @@ class VisionViewModel(
     fun onHostStop() {
         audio.stop()
         benchmark.stop()
+        adaptiveJob?.cancel()
+        adaptiveJob = null
         _uiState.update { it.copy(cameraRunning = false, audioRunning = false) }
         maybeFinalizeSummary()
+    }
+
+    private fun startAdaptiveLoop() {
+        if (adaptiveJob?.isActive == true) return
+        adaptiveJob = viewModelScope.launch(container.dispatchers.io) {
+            var tickCount = 0
+            while (isActive) {
+                if (_uiState.value.autoAdaptive && _uiState.value.cameraRunning) {
+                    // 本地模式下每 2 秒周期触发轻量 Ping 探针感知网络恢复
+                    if (_uiState.value.partitionMode == PartitionMode.LOCAL_ALL && tickCount % 1 == 0) {
+                        val rtt = visionRepository.probeRttMs()
+                        if (rtt != null) {
+                            stateMonitor.recordRttSample(rtt)
+                        }
+                    }
+                    val snap = stateMonitor.refresh()
+                    evaluateAdaptiveSwitch(snap)
+                    tickCount++
+                }
+                delay(2000)
+            }
+        }
+    }
+
+    @Synchronized
+    private fun evaluateAdaptiveSwitch(snap: RuntimeTelemetry) {
+        val current = _uiState.value.partitionMode
+        val event: PartitionSwitchEvent = decider.decide(current, snap) ?: return
+        benchmark.recordSwitch(event)
+        val timeLabel = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        val logEntry = "[$timeLabel] ${event.fromMode.label} → ${event.toMode.label}：${event.reason}"
+        _uiState.update { prev ->
+            prev.copy(
+                partitionMode = event.toMode,
+                switchLogs = (listOf(logEntry) + prev.switchLogs).take(6)
+            )
+        }
+        syncPartitionConfig()
     }
 
     private fun syncPartitionConfig() {
@@ -215,7 +309,8 @@ class VisionViewModel(
             visionRepository.updateNetworkConfig(
                 baseUrl = state.serverUrl,
                 mode = state.partitionMode,
-                profile = state.networkProfile
+                profile = state.networkProfile,
+                keepAlive = state.autoAdaptive
             )
         }
     }
@@ -286,6 +381,8 @@ class VisionViewModel(
     override fun onCleared() {
         super.onCleared()
         alignJob?.cancel()
+        adaptiveJob?.cancel()
+        stateMonitor.stop()
         benchmark.shutdown()
         audio.close()
         asrExecutor.execute { asr.release() }
