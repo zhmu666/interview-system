@@ -1,4 +1,4 @@
-"""Unified error envelope and exception handlers compatible with v1 API contract."""
+"""统一响应信封与异常处理，兼容 v1 接口契约。"""
 
 from datetime import datetime, timezone
 from typing import Any
@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 
 
 class Envelope(BaseModel):
+    """标准 API 响应结构（code / message / data / timestamp）。"""
+
     code: str = "OK"
     message: str = "success"
     data: Any = None

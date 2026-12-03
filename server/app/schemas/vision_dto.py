@@ -1,4 +1,4 @@
-"""Pydantic v2 DTOs for Part B partitioned vision inference."""
+"""Part B/C 计算切分视觉推理的 Pydantic v2 数据传输对象（DTO）。"""
 
 from enum import Enum
 
@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 
 
 class PartitionMode(str, Enum):
+    """计算切分模式：全本地、全远程、人脸检测后切分（M2）、关键点后切分（M3）。"""
+
     LOCAL_ALL = "LOCAL_ALL"
     REMOTE_ALL = "REMOTE_ALL"
     SPLIT_AFTER_M2 = "SPLIT_AFTER_M2"
@@ -23,14 +25,8 @@ class ActionScoreDTO(BaseModel):
     score: float
 
 
-class LandmarkDTO(BaseModel):
-    x: float
-    y: float
-    z: float
-
-
 class FeaturePayloadDTO(BaseModel):
-    """Lightweight M3 output uploaded in SPLIT_AFTER_M3 mode."""
+    """SPLIT_AFTER_M3 模式下端侧上传的轻量特征载荷（468 关键点 + 表情系数 + 变换矩阵）。"""
 
     landmarks: list[list[float]] = Field(default_factory=list)
     blendshapes: list[ActionScoreDTO] = Field(default_factory=list)
@@ -38,6 +34,8 @@ class FeaturePayloadDTO(BaseModel):
 
 
 class VisionInferenceResponse(BaseModel):
+    """服务端视觉协同推理统一返回结果，附带各算子耗时与仿真网络指标。"""
+
     frame_id: int
     mode: PartitionMode
     network_profile: str

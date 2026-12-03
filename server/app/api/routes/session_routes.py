@@ -1,4 +1,4 @@
-"""Session and module metadata endpoints."""
+"""面试会话创建与模块元信息查询接口。"""
 
 import json
 from datetime import datetime, timezone
@@ -48,5 +48,6 @@ def create_session(body: SessionRequest) -> Envelope:
 
 @router.get("/modules", response_model=Envelope)
 def list_modules() -> Envelope:
+    """读取 contracts/modules.json 返回系统模块划分契约。"""
     raw = json.loads(MODULES_PATH.read_text(encoding="utf8"))
     return Envelope(data=[ModuleDTO(**item) for item in raw])

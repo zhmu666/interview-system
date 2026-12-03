@@ -1,4 +1,4 @@
-"""WebSocket gateway for Part B partitioned vision inference."""
+"""Part B/C 视觉计算切分 WebSocket 网关：处理控制指令、Ping 探针与二进制推理帧。"""
 
 import asyncio
 import json
@@ -11,7 +11,7 @@ from app.schemas.vision_dto import FeaturePayloadDTO, PartitionMode
 
 router = APIRouter(tags=["VisionPartition"])
 
-# Header: version(1B), mode_code(1B), rotation_deg(2B), frame_id(4B), client_ts_ns(8B)
+# 二进制帧头（16 字节大端序）：version(1B), mode_code(1B), rotation_deg(2B), frame_id(4B), client_ts_ns(8B)
 HEADER_STRUCT = struct.Struct("!BBHIq")
 MODE_BY_CODE = {
     1: PartitionMode.REMOTE_ALL,
@@ -32,6 +32,7 @@ async def vision_partition_ws(websocket: WebSocket) -> None:
             if message["type"] == "websocket.disconnect":
                 break
 
+            # 1. 处理文本控制信令：网络档位配置与 Part C 轻量 Ping/Pong RTT 探测
             if "text" in message and message["text"] is not None:
                 data = json.loads(message["text"])
                 msg_type = data.get("type")
@@ -57,6 +58,7 @@ async def vision_partition_ws(websocket: WebSocket) -> None:
                     )
                 continue
 
+            # 2. 解析二进制推理帧头，并注入上行仿真延迟
             raw_bytes = message.get("bytes")
             if not raw_bytes or len(raw_bytes) < HEADER_STRUCT.size:
                 continue
@@ -73,6 +75,7 @@ async def vision_partition_ws(websocket: WebSocket) -> None:
             upload_bytes = len(raw_bytes)
             up_delay_ms = await simulator.apply_uplink_delay(upload_bytes)
 
+            # 3. 按切分模式分发推理任务，最后注入下行仿真延迟并回传结果
             if mode == PartitionMode.SPLIT_AFTER_M3:
                 dto = FeaturePayloadDTO.model_validate_json(payload.decode("utf-8"))
                 response = await asyncio.to_thread(

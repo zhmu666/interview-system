@@ -1,4 +1,4 @@
-"""Controllable network bandwidth limiter and RTT delay injector."""
+"""可控网络带宽限制与 RTT 延迟注入器，用于 Part B/C 弱网仿真实验。"""
 
 import asyncio
 from dataclasses import dataclass
@@ -6,6 +6,8 @@ from enum import Enum
 
 
 class NetworkProfile(str, Enum):
+    """预置四档网络仿真配置：无限制、Wi-Fi 20M、4G 5M、弱网 1M。"""
+
     UNLIMITED = "UNLIMITED"
     WIFI_20M = "WIFI_20M"
     MOBILE_4G_5M = "4G_5M"
@@ -27,7 +29,7 @@ PROFILE_CONSTRAINTS: dict[NetworkProfile, NetworkConstraint] = {
 
 
 class NetworkSimulator:
-    """Simulates uplink/downlink bandwidth cap and base RTT per profile."""
+    """按选定档位模拟上行/下行链路带宽传输耗时与半程基础 RTT 延迟。"""
 
     def __init__(self, profile: NetworkProfile = NetworkProfile.UNLIMITED) -> None:
         self.profile = profile
@@ -47,8 +49,10 @@ class NetworkSimulator:
     async def _delay_for(self, payload_bytes: int, *, half_rtt: bool) -> float:
         c = self.constraint()
         delay_s = 0.0
+        # 注入基础网络往返延迟（单向按半程 RTT 估算）
         if c.rtt_ms > 0:
             delay_s += (c.rtt_ms / 2.0 if half_rtt else c.rtt_ms) / 1000.0
+        # 按载荷比特数与目标带宽（Mbps）估算串行传输耗时
         if c.bandwidth_mbps is not None and c.bandwidth_mbps > 0 and payload_bytes > 0:
             bits = payload_bytes * 8.0
             delay_s += bits / (c.bandwidth_mbps * 1_000_000.0)

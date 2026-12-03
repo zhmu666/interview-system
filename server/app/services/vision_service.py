@@ -1,4 +1,4 @@
-"""MediaPipe Python isomorphic vision inference service (M2-M5)."""
+"""MediaPipe Python 同构视觉推理服务（对应端侧 M2–M5 算子）。"""
 
 import io
 import math
@@ -29,7 +29,7 @@ DEFAULT_MODEL_PATH = (
 
 
 def estimate_head_pose_matrix3x3(rot: np.ndarray) -> PoseDTO | None:
-    """Decompose 3x3 rotation matrix R = Rz(roll) * Ry(yaw) * Rx(pitch) to degrees."""
+    """将 3×3 旋转矩阵 R = Rz(roll) * Ry(yaw) * Rx(pitch) 分解为欧拉角（单位：度）。"""
     if rot.shape != (3, 3) or not np.all(np.isfinite(rot)):
         return None
     norm_cols = np.linalg.norm(rot, axis=0)
@@ -52,7 +52,7 @@ def estimate_head_pose_matrix3x3(rot: np.ndarray) -> PoseDTO | None:
 
 
 def estimate_head_pose_flat16(flat: list[float] | None) -> PoseDTO | None:
-    """Convert column-major 16-float matrix from Android MediaPipe to 3x3 and decompose."""
+    """将 Android MediaPipe 输出的列主序 16 浮点 4×4 矩阵还原后解算头部姿态。"""
     if not flat or len(flat) != 16:
         return None
     arr = np.array(flat, dtype=np.float64).reshape((4, 4), order="F")
@@ -66,7 +66,7 @@ def top_blendshapes(scores: list[ActionScoreDTO]) -> list[ActionScoreDTO]:
 
 
 class VisionInferenceService:
-    """Wraps MediaPipe FaceLandmarker and independent M2-M5 operators."""
+    """封装 MediaPipe FaceLandmarker 及独立的 M2–M5 推理与特征后处理流程。"""
 
     def __init__(self, model_path: Path = DEFAULT_MODEL_PATH) -> None:
         self.model_path = model_path

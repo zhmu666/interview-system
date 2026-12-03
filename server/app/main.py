@@ -1,4 +1,4 @@
-"""FastAPI application entrypoint."""
+"""FastAPI 协同推理服务端应用入口：初始化视觉推理服务、注册异常处理器与路由。"""
 
 from contextlib import asynccontextmanager
 
@@ -11,6 +11,7 @@ from app.services.vision_service import VisionInferenceService
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 在服务生命周期内复用同一个 MediaPipe 推理实例，避免频繁加载模型开销
     service = VisionInferenceService()
     app.state.vision_service = service
     yield
