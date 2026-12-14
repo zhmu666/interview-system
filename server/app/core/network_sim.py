@@ -47,6 +47,12 @@ class NetworkSimulator:
         return await self._delay_for(payload_bytes, half_rtt=True)
 
     async def _delay_for(self, payload_bytes: int, *, half_rtt: bool) -> float:
+        ms = self.delay_ms(payload_bytes, half_rtt=half_rtt)
+        if ms > 0:
+            await asyncio.sleep(ms / 1000.0)
+        return ms
+
+    def delay_ms(self, payload_bytes: int, *, half_rtt: bool = True) -> float:
         c = self.constraint()
         delay_s = 0.0
         # 注入基础网络往返延迟（单向按半程 RTT 估算）
@@ -56,6 +62,4 @@ class NetworkSimulator:
         if c.bandwidth_mbps is not None and c.bandwidth_mbps > 0 and payload_bytes > 0:
             bits = payload_bytes * 8.0
             delay_s += bits / (c.bandwidth_mbps * 1_000_000.0)
-        if delay_s > 0:
-            await asyncio.sleep(delay_s)
         return delay_s * 1000.0

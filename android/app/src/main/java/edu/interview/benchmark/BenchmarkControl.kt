@@ -41,6 +41,7 @@ class BenchmarkControl(private val context: Context) {
     private var partitionMode = PartitionMode.LOCAL_ALL
     private var networkProfile = NetworkProfile.UNLIMITED
     private var folder: File? = null
+    private var metadata = JSONObject()
 
     @Volatile
     var status: String = "实验未开始"
@@ -66,6 +67,7 @@ class BenchmarkControl(private val context: Context) {
             mkdirs()
         }
         folder = runFolder
+        metadata = JSONObject()
         startNs = SystemClock.elapsedRealtimeNanos()
         previousResultNs = 0L
         writtenFrames = 0
@@ -135,7 +137,8 @@ class BenchmarkControl(private val context: Context) {
         simulatedNetworkMs: Double = 0.0,
         uploadBytes: Int = 0,
         downloadBytes: Int = 0,
-        actualMode: PartitionMode = partitionMode
+        actualMode: PartitionMode = partitionMode,
+        actualProfile: NetworkProfile = networkProfile
     ) {
         val currentWriter = writer ?: return
         val elapsedSec = (inferredNs - startNs) / 1e9
@@ -165,7 +168,7 @@ class BenchmarkControl(private val context: Context) {
             append(scenario).append(',')
             append(repeat).append(',')
             append(actualMode.name).append(',')
-            append(networkProfile.wireName).append(',')
+            append(actualProfile.wireName).append(',')
             append(endNs).append(',')
             append(cameraTimestampNs).append(',')
             append(conversionMs).append(',')
@@ -237,7 +240,9 @@ class BenchmarkControl(private val context: Context) {
         val runFolder = folder ?: return
         val battery = context.getSystemService(BatteryManager::class.java)
         val metaFile = File(runFolder, "run_metadata.json")
-        val json = if (metaFile.exists()) JSONObject(metaFile.readText()) else JSONObject()
+        // All updates run under the control lock. Do not read a file being written
+        // by the I/O worker when the first camera frame arrives.
+        val json = metadata
         if (!json.has("started_at")) {
             json.put("started_at", Instant.now().toString())
             json.put("battery_before", battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
@@ -291,10 +296,16 @@ class BenchmarkControl(private val context: Context) {
         val marker = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "active_run.json")
         ioExecutor.execute {
             runCatching {
-                metaFile.writeText(prettyText)
-                marker.writeText(compactText)
+                publish(metaFile, prettyText)
+                publish(marker, compactText)
             }
         }
+    }
+
+    private fun publish(file: File, text: String) {
+        val staging = File(file.parentFile, file.name + ".tmp")
+        staging.writeText(text)
+        android.system.Os.rename(staging.absolutePath, file.absolutePath)
     }
 
     private fun queryThermalStatus(): Int {

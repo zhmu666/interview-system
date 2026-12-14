@@ -29,7 +29,7 @@ class ModuleDTO(BaseModel):
     name: str | None = None
     development_module: str | None = None
     deployment: str | None = None
-    status: str = "not_implemented"
+    status: str
     responsibility: str
     input_contract: str
     output_contract: str

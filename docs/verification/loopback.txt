@@ -1,0 +1,13 @@
+HTTP health / modules / sessions OK
+UNLIMITED REMOTE_ALL blank input OK 1
+UNLIMITED SPLIT_AFTER_M2 blank input OK 2
+UNLIMITED SPLIT_AFTER_M3 blank input OK 3
+WIFI_20M REMOTE_ALL blank input OK 4
+WIFI_20M SPLIT_AFTER_M2 blank input OK 5
+WIFI_20M SPLIT_AFTER_M3 blank input OK 6
+4G_5M REMOTE_ALL blank input OK 7
+4G_5M SPLIT_AFTER_M2 blank input OK 8
+4G_5M SPLIT_AFTER_M3 blank input OK 9
+WEAK_1M REMOTE_ALL blank input OK 10
+WEAK_1M SPLIT_AFTER_M2 blank input OK 11
+WEAK_1M SPLIT_AFTER_M3 blank input OK 12

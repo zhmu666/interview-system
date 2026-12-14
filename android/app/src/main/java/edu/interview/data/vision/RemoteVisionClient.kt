@@ -67,7 +67,14 @@ class RemoteVisionClient {
                 }
 
                 override fun onMessage(ws: WebSocket, text: String) {
-                    val json = JSONObject(text)
+                    if (webSocket !== ws) return
+                    val json = try {
+                        JSONObject(text)
+                    } catch (error: org.json.JSONException) {
+                        onFailure(ws, error, null)
+                        ws.cancel()
+                        return
+                    }
                     val type = json.optString("type", "")
                     if (type == "pong") {
                         val ts = json.optLong("client_ts_ns", 0L)
@@ -79,28 +86,48 @@ class RemoteVisionClient {
                     if (type.isNotEmpty()) return
                     if (json.has("error")) {
                         val errMsg = json.optString("error", "服务端推理错误")
-                        pending.values.forEach { it.completeExceptionally(IllegalStateException(errMsg)) }
-                        pending.clear()
+                        val error = IllegalStateException(errMsg)
+                        if (json.has("frame_id")) {
+                            pending.remove(json.optInt("frame_id", -1))?.completeExceptionally(error)
+                        } else {
+                            pending.values.forEach { it.completeExceptionally(error) }
+                        }
                         return
                     }
-                    val frameId = json.getInt("frame_id")
+                    val frameId = json.optInt("frame_id", -1)
                     val future = pending.remove(frameId) ?: return
-                    future.complete(parseResponse(json))
+                    try {
+                        future.complete(parseResponse(json))
+                    } catch (error: org.json.JSONException) {
+                        future.completeExceptionally(error)
+                    }
                 }
 
                 override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                     openFuture.completeExceptionally(t)
+                    if (webSocket !== ws) return
+                    pendingPings.values.forEach { it.completeExceptionally(t) }
+                    pendingPings.clear()
                     pending.values.forEach { it.completeExceptionally(t) }
                     pending.clear()
                     webSocket = null
                 }
 
                 override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                    if (webSocket !== ws) return
                     webSocket = null
+                    pending.values.forEach { it.cancel(true) }
+                    pendingPings.values.forEach { it.cancel(true) }
                 }
             }
         )
-        openFuture.get(5, TimeUnit.SECONDS)
+        try {
+            openFuture.get(5, TimeUnit.SECONDS)
+        } catch (error: Exception) {
+            webSocket?.cancel()
+            webSocket = null
+            throw error
+        }
         sendConfig(profile)
     }
 
@@ -137,11 +164,15 @@ class RemoteVisionClient {
             pending.remove(frameId)
             error("WebSocket 发送失败")
         }
-        return future.get(8, TimeUnit.SECONDS)
+        return try {
+            future.get(8, TimeUnit.SECONDS)
+        } finally {
+            pending.remove(frameId)
+        }
     }
 
     /**
-     * 发送轻量 16 字节 Ping 探针，测量当前端云 WebSocket 往返 RTT（ms）。
+     * 发送 JSON Ping 探针，测量当前端云 WebSocket 往返 RTT（ms）。
      */
     fun ping(baseHttpUrl: String, profile: NetworkProfile, timeoutMs: Long = 2000L): Double? {
         return runCatching {
@@ -158,7 +189,11 @@ class RemoteVisionClient {
                 pendingPings.remove(ts)
                 return null
             }
-            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            try {
+                future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            } finally {
+                pendingPings.remove(ts)
+            }
         }.getOrNull()
     }
 

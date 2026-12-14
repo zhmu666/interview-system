@@ -1,6 +1,7 @@
 """Generate Part C dynamic re-partitioning timeline chart from a real run."""
 
 import argparse
+import json
 import csv
 import shutil
 from pathlib import Path
@@ -21,14 +22,14 @@ def generate_timeline(run_dir: Path, out_name: str = "partc_dynamic_timeline.png
     if not rows:
         raise SystemExit("No valid frames found for timeline chart.")
 
-    t0_ns = int(rows[0]["result_elapsed_ns"])
+    t0_ns = json.loads((run_dir / "run_metadata.json").read_text(encoding="utf-8-sig"))["measurement_start_elapsed_ns"]
     times_s = [(int(r["result_elapsed_ns"]) - t0_ns) / 1e9 for r in rows]
     e2e_ms = [float(r["e2e_render_ms"]) for r in rows]
     modes = [r["partition_mode"] for r in rows]
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(11, 6.5), sharex=True)
     ax1.plot(times_s, e2e_ms, linewidth=1.1, color="#1c7ed6", label="端到端延迟 (ms)")
-    ax1.axhline(200.0, color="#d9480f", linestyle="--", linewidth=1.0, label="阈值 200 ms")
+    ax1.axhline(200.0, color="#d9480f", linestyle="--", linewidth=1.0, label="观察线 200 ms")
     ax1.set_ylabel("端到端延迟（ms）")
     ax1.set_title("Part C 运行时动态重切分时间线（延迟与模式热切换）")
     ax1.grid(alpha=0.3)
@@ -44,10 +45,10 @@ def generate_timeline(run_dir: Path, out_name: str = "partc_dynamic_timeline.png
     res_path = run_dir / "adb_resources.csv"
     if res_path.exists():
         with res_path.open(encoding="utf-8-sig") as f:
-            r_rows = [r for r in csv.DictReader(f) if r.get("cpu_percent")]
+            r_rows = [r for r in csv.DictReader(f) if r.get("cpu_percent") and r["in_formal_window"] == "true"]
         if r_rows:
             ax2_cpu = ax2.twinx()
-            r_t0 = float(r_rows[0]["device_sample_start_ns"])
+            r_t0 = t0_ns
             r_times = [(float(r["device_sample_start_ns"]) - r_t0) / 1e9 for r in r_rows]
             cpu_vals = [float(r["cpu_percent"]) for r in r_rows]
             ax2_cpu.plot(r_times, cpu_vals, color="#5f3dc4", alpha=0.75, linestyle="-.", label="CPU (%)")

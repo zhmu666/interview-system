@@ -1,0 +1,15 @@
+edu.interview.CoreTest tests=9 errors=0 failures=0 skipped=0
+  audioPreprocessor_convertsPcm16AndResamples  (0.018 s)
+  multimodalAligner_alignsVisionAndAsrInWindow  (0.024 s)
+  feedbackEngine_triggersPostureAndSpeechRateAlerts  (0.001 s)
+  adaptiveDecider_offloadsOnLowBatteryAndFallsBackOnWeakNetwork  (0.008 s)
+  remoteVisionClient_convertsHttpToWsUrl  (0.002 s)
+  pose_returnsNullForInvalidMatrix  (0.003 s)
+  blendshapes_filtersNaNAndReturnsTop5  (0.003 s)
+  audioState_preventsConcurrentStart  (0.0 s)
+  pose_decomposesEulerAnglesCorrectly  (0.001 s)
+edu.interview.DeliveryTest tests=4 errors=0 failures=0 skipped=0
+  outageOverridesCooldown  (0.001 s)
+  segmentEndingOnBoundaryIsCountedOnce  (0.001 s)
+  noOffloadOnHealthyDeviceOrWithoutProbe  (0.0 s)
+  equalityAtRttThresholdDoesNotSwitch  (0.0 s)

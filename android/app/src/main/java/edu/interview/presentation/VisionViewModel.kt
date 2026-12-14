@@ -215,6 +215,15 @@ class VisionViewModel(
         }
     }
 
+    @Synchronized
+    fun onRemoteFailure(attemptedMode: PartitionMode) {
+        val state = _uiState.value
+        if (!state.autoAdaptive || !state.cameraRunning || state.partitionMode != attemptedMode) return
+        stateMonitor.markServerUnreachable()
+        // Wi-Fi may still be connected while the inference service is unavailable.
+        evaluateAdaptiveSwitch(stateMonitor.refresh().copy(networkAvailable = false))
+    }
+
     fun onVisionError(errorMsg: String) {
         _uiState.update { it.copy(visionMessage = errorMsg) }
     }
@@ -288,6 +297,7 @@ class VisionViewModel(
 
     @Synchronized
     private fun evaluateAdaptiveSwitch(snap: RuntimeTelemetry) {
+        if (!_uiState.value.autoAdaptive || !_uiState.value.cameraRunning) return
         val current = _uiState.value.partitionMode
         val event: PartitionSwitchEvent = decider.decide(current, snap) ?: return
         benchmark.recordSwitch(event)
@@ -303,8 +313,8 @@ class VisionViewModel(
     }
 
     private fun syncPartitionConfig() {
-        val state = _uiState.value
         viewModelScope.launch(container.dispatchers.io) {
+            val state = _uiState.value
             visionRepository.updateNetworkConfig(
                 baseUrl = state.serverUrl,
                 mode = state.partitionMode,

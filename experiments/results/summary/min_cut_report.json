@@ -8,12 +8,23 @@
     "optimal_ms": 40.03,
     "optimal_assignment": {
       "M1": "local",
-      "M10": "local",
       "M2": "local",
       "M3": "local",
       "M4": "local",
-      "M5": "local"
-    }
+      "M5": "local",
+      "M10": "local"
+    },
+    "verification_count": 16,
+    "edge_cost_ms": {
+      "M1->M2": 29.9448,
+      "M2->M3": 13.9292,
+      "M3->M4": 16.6,
+      "M3->M5": 6.3424,
+      "M4->M10": 5.14,
+      "M5->M10": 5.08
+    },
+    "split_m2_ms": 48.77,
+    "split_m3_ms": 73.56
   },
   {
     "profile": "4G_5M",
@@ -24,12 +35,23 @@
     "optimal_ms": 40.03,
     "optimal_assignment": {
       "M1": "local",
-      "M10": "local",
       "M2": "local",
       "M3": "local",
       "M4": "local",
-      "M5": "local"
-    }
+      "M5": "local",
+      "M10": "local"
+    },
+    "verification_count": 16,
+    "edge_cost_ms": {
+      "M1->M2": 119.7792,
+      "M2->M3": 55.7168,
+      "M3->M4": 66.4,
+      "M3->M5": 25.3696,
+      "M4->M10": 20.56,
+      "M5->M10": 20.32
+    },
+    "split_m2_ms": 121.22,
+    "split_m3_ms": 173.05
   },
   {
     "profile": "WEAK_1M",
@@ -40,11 +62,22 @@
     "optimal_ms": 40.03,
     "optimal_assignment": {
       "M1": "local",
-      "M10": "local",
       "M2": "local",
       "M3": "local",
       "M4": "local",
-      "M5": "local"
-    }
+      "M5": "local",
+      "M10": "local"
+    },
+    "verification_count": 16,
+    "edge_cost_ms": {
+      "M1->M2": 558.896,
+      "M2->M3": 238.584,
+      "M3->M4": 292.0,
+      "M3->M5": 86.848,
+      "M4->M10": 62.8,
+      "M5->M10": 61.6
+    },
+    "split_m2_ms": 387.6,
+    "split_m3_ms": 543.65
   }
 ]

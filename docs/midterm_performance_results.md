@@ -22,7 +22,7 @@
 - `image_conversion_ms`：`ImagePreprocessor.convert`（`ImageProxy.toBitmap()` + 旋转）耗时
 - `mediapipe_inference_ms`：`detectForVideo` 推理耗时
 - `total_processing_ms`：从 `analyze(frame)` 入口到后台提取完 M4/M5 结果的纯处理耗时
-- `e2e_render_ms`：从 `analyze(frame)` 入口到主线程更新 UI 并在 `Choreographer.postFrameCallback` 捕获渲染提交的完整端到端延迟
+- `e2e_render_ms`：从分析器收到帧到主线程 Choreographer 回调的反馈延迟代理值，不含相机曝光和实际屏幕扫描
 - 有效 FPS：60 秒正式窗口内有效结果帧数 / 60；抖动 `jitter_ms` 为连续成功结果间隔的总体标准差；CPU 百分比以 100% 表示单核满载，PSS 内存单位为 KB
 
 ## 9 轮实验汇总结果

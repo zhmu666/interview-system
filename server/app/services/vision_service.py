@@ -78,7 +78,7 @@ class VisionInferenceService:
         if not self.model_path.exists():
             raise FileNotFoundError(f"Face model not found: {self.model_path}")
         options = mp.tasks.vision.FaceLandmarkerOptions(
-            base_options=mp.tasks.BaseOptions(model_asset_path=str(self.model_path)),
+            base_options=mp.tasks.BaseOptions(model_asset_buffer=self.model_path.read_bytes()),
             running_mode=mp.tasks.vision.RunningMode.IMAGE,
             num_faces=1,
             output_face_blendshapes=True,

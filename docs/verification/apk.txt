@@ -1,0 +1,13 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+SHA256 5CD6EF2CDAB1AA5416A8E8442AE7BE757C30F08E1C7DA68C9B14417CD14CE505
+package: name='edu.interview' versionCode='2' versionName='0.2.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'26'
+targetSdkVersion:'35'
+native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'

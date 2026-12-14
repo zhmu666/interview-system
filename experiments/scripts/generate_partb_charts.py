@@ -44,6 +44,7 @@ def main() -> None:
         r
         for r in throughput
         if r["scenario"] == "S1" and r["repeat"] == "1"
+        and r["device"] == "V2307A" and r["kind"] != "dynamic"
     ]
     if not part_b_rows:
         print("No S1 run-1 rows found for Part B charts.")
@@ -61,7 +62,7 @@ def main() -> None:
     }
 
     order = [
-        ("LOCAL_ALL", "UNLIMITED", "全本地\n(无网络)"),
+        ("LOCAL_ALL", "UNLIMITED", "全本地\n(无上传)"),
         ("REMOTE_ALL", "WIFI_20M", "全远程\n(20M)"),
         ("SPLIT_AFTER_M2", "WIFI_20M", "M2后切分\n(20M)"),
         ("SPLIT_AFTER_M3", "WIFI_20M", "M3后切分\n(20M)"),
@@ -71,7 +72,12 @@ def main() -> None:
         ("SPLIT_AFTER_M2", "WEAK_1M", "M2后切分\n(1M)"),
     ]
 
-    lookup = {(r["partition_mode"], r["network_profile"]): r for r in part_b_rows}
+    lookup = {}
+    for r in part_b_rows:
+        key = r["partition_mode"], r["network_profile"]
+        if key in lookup:
+            raise ValueError(f"Ambiguous run for {key}. Select a single static trial.")
+        lookup[key] = r
     labels, p90_vals, kbps_vals, cpu_vals = [], [], [], []
     for mode, prof, label in order:
         row = lookup.get((mode, prof))
@@ -79,14 +85,14 @@ def main() -> None:
             continue
         rid = row["run_id"]
         labels.append(label)
-        p90_vals.append(e2e_p90.get(rid, 0.0))
+        p90_vals.append(e2e_p90[rid])
         kbps_vals.append(float(row.get("uplink_kbps") or 0.0))
-        cpu_vals.append(cpu_mean.get(rid, 0.0))
+        cpu_vals.append(cpu_mean[rid])
 
     # 1. E2E Latency P90
     fig, ax = plt.subplots(figsize=(10, 5))
     bars = ax.bar(labels, p90_vals, color=["#2b8a3e" if v <= 200 else "#c92a2a" for v in p90_vals])
-    ax.axhline(200.0, color="#d9480f", linestyle="--", linewidth=1.2, label="延迟阈值 200 ms")
+    ax.axhline(200.0, color="#d9480f", linestyle="--", linewidth=1.2, label="观察线 200 ms")
     ax.set_title("Part B 多因素端到端延迟对比（e2e_render_ms P90）")
     ax.set_ylabel("延迟（ms）")
     ax.grid(axis="y", alpha=0.3)

@@ -1,0 +1,15 @@
+tests/test_api.py::test_health PASSED                                    [  8%]
+tests/test_api.py::test_sessions PASSED                                  [ 16%]
+tests/test_api.py::test_modules PASSED                                   [ 25%]
+tests/test_api.py::test_validation PASSED                                [ 33%]
+tests/test_api.py::test_pose_flat16_matches_android_convention PASSED    [ 41%]
+tests/test_api.py::test_ws_vision_config_and_split_after_m3 PASSED       [ 50%]
+tests/test_api.py::test_ws_vision_remote_image_blank_frame PASSED        [ 58%]
+tests/test_api.py::test_ws_vision_ping_pong PASSED                       [ 66%]
+tests/test_api.py::test_module_status_and_deployment PASSED              [ 75%]
+tests/test_api.py::test_ws_rejects_bad_requests_and_recovers PASSED      [ 83%]
+tests/test_api.py::test_ws_remote_all_size_and_network_delay PASSED      [ 91%]
+tests/test_api.py::test_unknown_command_and_mode_return_errors_on_same_socket PASSED [100%]
+======================== 12 passed, 1 warning in 2.58s ========================
+test_ws_remote_all_size_and_network_delay includes 4 x 850 UTF-8 payload checks.
+Warning from starlette/testclient.py:40 - The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.

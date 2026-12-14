@@ -102,7 +102,10 @@ fun VisionAnalysisScreen(
             }
         }
         owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            viewModel.onHostStop()
+        }
     }
 
     Column(
@@ -209,6 +212,7 @@ fun VisionAnalysisScreen(
                 visionRepository = viewModel.visionRepository,
                 benchmark = viewModel.benchmark,
                 onResult = viewModel::onPartitionedFrame,
+                onRemoteFailure = viewModel::onRemoteFailure,
                 onError = viewModel::onVisionError
             )
         }
@@ -310,6 +314,7 @@ private fun CameraPreviewAndAnalyzer(
     visionRepository: PartitionedVisionRepository,
     benchmark: BenchmarkControl,
     onResult: (PartitionFrameResult, String, String) -> Unit,
+    onRemoteFailure: (PartitionMode) -> Unit,
     onError: (String) -> Unit
 ) {
     AndroidView(
@@ -384,6 +389,8 @@ private fun CameraPreviewAndAnalyzer(
 
                     analysisUseCase.setAnalyzer(executor) { frame ->
                         val receivedNs = SystemClock.elapsedRealtimeNanos()
+                        val attemptedMode = visionRepository.partitionMode
+                        val attemptedProfile = visionRepository.networkProfile
                         try {
                             if (!alive.get() || !modelReady) return@setAnalyzer
                             if (firstStartNs == 0L) firstStartNs = receivedNs
@@ -472,7 +479,8 @@ private fun CameraPreviewAndAnalyzer(
                                         simulatedNetworkMs = partResult.simulatedNetworkMs,
                                         uploadBytes = partResult.uploadBytes,
                                         downloadBytes = partResult.downloadBytes,
-                                        actualMode = partResult.mode
+                                        actualMode = partResult.mode,
+                                        actualProfile = partResult.networkProfile
                                     )
                                 }
                             }
@@ -489,10 +497,15 @@ private fun CameraPreviewAndAnalyzer(
                                 faceDetected = false,
                                 failed = true,
                                 width = frame.width,
-                                height = frame.height
+                                height = frame.height,
+                                actualMode = attemptedMode,
+                                actualProfile = attemptedProfile
                             )
                             mainExecutor.execute {
-                                if (alive.get()) onError("分析失败：${e.message}")
+                                if (alive.get()) {
+                                    if (attemptedMode != PartitionMode.LOCAL_ALL) onRemoteFailure(attemptedMode)
+                                    onError("分析失败：${e.message}")
+                                }
                             }
                         } finally {
                             frame.close()

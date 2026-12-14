@@ -10,3 +10,6 @@ android/.gradle-download/
 AGENTS.md
 .vscode/
 experiments/results/charts/
+/dist/
+/experiments/results/new/
+/experiments/results/new_summary/

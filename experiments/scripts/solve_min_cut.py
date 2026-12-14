@@ -5,7 +5,8 @@ valid assignments, and prints a reproducible cost breakdown table.
 """
 
 import argparse
-import csv
+import math
+from collections import deque
 import json
 from dataclasses import dataclass
 from itertools import product
@@ -47,11 +48,58 @@ def evaluate_assignment(model: DagCostModel, assignment: dict[str, str]) -> floa
     return total
 
 
+def minimum_cut(model: DagCostModel) -> tuple[dict[str, str], float]:
+    """Edmonds–Karp. The source side runs locally. Pin M1 and M10 by contraction."""
+    source, sink = "local", "remote"
+    residual = {v: {} for v in [source, sink, *NODES]}
+
+    def arc(u, v, capacity):
+        if not math.isfinite(capacity) or capacity < 0:
+            raise ValueError("Costs must be finite and non-negative")
+        residual[u][v] = residual[u].get(v, 0.0) + capacity
+        residual[v].setdefault(u, 0.0)
+
+    pinned = FIXED_LOCAL | {n for n in NODES if model.remote_ms.get(n) is None}
+    for n in NODES:
+        if n in pinned:
+            arc(source, sink, model.local_ms[n])
+        else:
+            arc(source, n, model.remote_ms[n])
+            arc(n, sink, model.local_ms[n])
+    for edge in EDGES:
+        u, v = (source if n in pinned else n for n in edge)
+        if u != v:
+            for a, b in [(u, v), (v, u)]:
+                arc(a, b, model.edge_transfer_ms[edge])
+
+    flow = 0.0
+    while True:
+        parent = {source: None}
+        queue = deque([source])
+        while queue and sink not in parent:
+            u = queue.popleft()
+            for v, capacity in residual[u].items():
+                if capacity > 0 and v not in parent:
+                    parent[v] = u
+                    queue.append(v)
+        if sink not in parent:
+            return {n: source if n in pinned or n in parent else sink for n in NODES}, flow
+        path = []
+        v = sink
+        while v != source:
+            path.append((parent[v], v))
+            v = parent[v]
+        delta = min(residual[u][v] for u, v in path)
+        flow += delta
+        for u, v in path:
+            residual[u][v] -= delta
+            residual[v][u] += delta
+
+
 def solve_optimal_cut(model: DagCostModel) -> tuple[dict[str, str], float, list[dict]]:
     flexible = [n for n in NODES if n not in FIXED_LOCAL]
     candidates: list[dict] = []
-    best_assign: dict[str, str] = {}
-    best_cost = float("inf")
+    best_assign, best_cost = minimum_cut(model)
 
     for choices in product(["local", "remote"], repeat=len(flexible)):
         assign = {n: "local" for n in FIXED_LOCAL}
@@ -59,11 +107,11 @@ def solve_optimal_cut(model: DagCostModel) -> tuple[dict[str, str], float, list[
             assign[n] = c
         cost = evaluate_assignment(model, assign)
         candidates.append({"assignment": assign, "total_cost_ms": cost})
-        if cost < best_cost:
-            best_cost = cost
-            best_assign = assign
 
     candidates.sort(key=lambda x: x["total_cost_ms"])
+    for check in (candidates[0]["total_cost_ms"], evaluate_assignment(model, best_assign)):
+        if not math.isclose(check, best_cost, abs_tol=1e-8):
+            raise ArithmeticError("Min-cut and independent assignment costs disagree")
     return best_assign, best_cost, candidates
 
 
@@ -74,9 +122,13 @@ def build_model_from_profiling(
     bandwidth_mbps: float,
     rtt_ms: float,
 ) -> DagCostModel:
+    if bandwidth_mbps <= 0 or not math.isfinite(bandwidth_mbps) or not math.isfinite(rtt_ms) or rtt_ms < 0:
+        raise ValueError("Expected positive bandwidth and nonnegative RTT")
     edge_ms: dict[tuple[str, str], float] = {}
     for edge, size_bytes in edge_bytes.items():
-        tx_ms = (size_bytes * 8.0) / (bandwidth_mbps * 1_000.0) if bandwidth_mbps > 0 else 0.0
+        if size_bytes < 0 or not math.isfinite(size_bytes):
+            raise ValueError("Expected a nonnegative edge size")
+        tx_ms = (size_bytes * 8.0) / (bandwidth_mbps * 1_000.0)
         edge_ms[edge] = (rtt_ms / 2.0) + tx_ms
     remote_map: dict[str, float | None] = {
         n: (None if n in FIXED_LOCAL else remote_nodes[n]) for n in NODES
@@ -90,29 +142,12 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("experiments/results/summary/min_cut_report.json"))
     args = parser.parse_args()
 
-    if args.config and args.config.exists():
-        raw = json.loads(args.config.read_text(encoding="utf-8"))
-        local_nodes = raw["local_ms"]
-        remote_nodes = raw["remote_ms"]
-        edge_bytes = {tuple(k.split("->")): int(v) for k, v in raw["edge_bytes"].items()}
-        profiles = raw["profiles"]
-    else:
-        # Default placeholder profiling values until Part B real remote profiling is run.
-        local_nodes = {"M1": 2.0, "M2": 4.2, "M3": 26.5, "M4": 0.4, "M5": 0.1, "M10": 9.5}
-        remote_nodes = {"M2": 2.5, "M3": 14.0, "M4": 0.2, "M5": 0.1}
-        edge_bytes = {
-            ("M1", "M2"): 65000,
-            ("M2", "M3"): 18000,
-            ("M3", "M4"): 12000,
-            ("M3", "M5"): 512,
-            ("M4", "M10"): 400,
-            ("M5", "M10"): 256,
-        }
-        profiles = [
-            {"name": "WIFI_20M", "bandwidth_mbps": 20.0, "rtt_ms": 10.0},
-            {"name": "4G_5M", "bandwidth_mbps": 5.0, "rtt_ms": 40.0},
-            {"name": "WEAK_1M", "bandwidth_mbps": 1.0, "rtt_ms": 120.0},
-        ]
+    config = args.config or Path(__file__).resolve().parents[1] / "results/summary/partb_profiling.json"
+    raw = json.loads(config.read_text(encoding="utf-8"))
+    local_nodes = raw["local_ms"]
+    remote_nodes = raw["remote_ms"]
+    edge_bytes = {tuple(k.split("->")): int(v) for k, v in raw["edge_bytes"].items()}
+    profiles = raw["profiles"]
 
     report = []
     for p in profiles:
@@ -123,7 +158,7 @@ def main() -> None:
         remote_all_cost = evaluate_assignment(
             model, {n: ("local" if n in FIXED_LOCAL else "remote") for n in NODES}
         )
-        best_assign, best_cost, _ = solve_optimal_cut(model)
+        best_assign, best_cost, candidates = solve_optimal_cut(model)
         report.append(
             {
                 "profile": p["name"],
@@ -133,6 +168,10 @@ def main() -> None:
                 "remote_all_ms": round(remote_all_cost, 2),
                 "optimal_ms": round(best_cost, 2),
                 "optimal_assignment": best_assign,
+                "verification_count": len(candidates),
+                "edge_cost_ms": {"->".join(e): round(v, 5) for e, v in model.edge_transfer_ms.items()},
+                "split_m2_ms": round(evaluate_assignment(model, {n: "remote" if n in {"M3","M4","M5"} else "local" for n in NODES}), 2),
+                "split_m3_ms": round(evaluate_assignment(model, {n: "remote" if n in {"M4","M5"} else "local" for n in NODES}), 2),
             }
         )
 

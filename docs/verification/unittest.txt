@@ -1,0 +1,12 @@
+test_aborted_not_reported (test_analysis.AnalysisTest.test_aborted_not_reported) ... ok
+test_completed_run_includes_e2e_render_ms (test_analysis.AnalysisTest.test_completed_run_includes_e2e_render_ms) ... ok
+test_min_cut_solver_selects_lower_cost_cut (test_analysis.AnalysisTest.test_min_cut_solver_selects_lower_cost_cut) ... ok
+test_percentiles (test_analysis.AnalysisTest.test_percentiles) ... ok
+test_duplicate_runs_and_resource_mismatch (test_lab4.Lab4Test.test_duplicate_runs_and_resource_mismatch) ... ok
+test_invalid_network_measurements (test_lab4.Lab4Test.test_invalid_network_measurements) ... ok
+test_missing_input_preserves_existing_summary (test_lab4.Lab4Test.test_missing_input_preserves_existing_summary) ... ok
+test_mixed_run_is_dynamic (test_lab4.Lab4Test.test_mixed_run_is_dynamic) ... ok
+test_no_bandwidth_is_not_free (test_lab4.Lab4Test.test_no_bandwidth_is_not_free) ... ok
+test_random_networks (test_lab4.Lab4Test.test_random_networks) ... ok
+Ran 10 tests in 0.037s
+OK

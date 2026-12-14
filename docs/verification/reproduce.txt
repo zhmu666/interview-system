@@ -1,0 +1,9 @@
+No broken requirements found.
+======================== 12 passed, 1 warning in 2.58s ========================
+Ran 10 tests in 0.037s
+20 runs, 21363 frames, 0 recorded failures; model SHA256 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
+20/20 runs charging at both samples with increased charge. No device joule estimate.
+PASS: all seven summaries match the published data
+BUILD SUCCESSFUL in 15s
+42 actionable tasks: 42 executed
+PASS: requested checks completed

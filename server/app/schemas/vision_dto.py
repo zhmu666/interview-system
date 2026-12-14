@@ -2,11 +2,11 @@
 
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
 
 
 class PartitionMode(str, Enum):
-    """计算切分模式：全本地、全远程、人脸检测后切分（M2）、关键点后切分（M3）。"""
+    """计算切分模式：全本地、全远程、图像预处理后切分（M2）、关键点后切分（M3）。"""
 
     LOCAL_ALL = "LOCAL_ALL"
     REMOTE_ALL = "REMOTE_ALL"
@@ -22,15 +22,15 @@ class PoseDTO(BaseModel):
 
 class ActionScoreDTO(BaseModel):
     name: str
-    score: float
+    score: FiniteFloat
 
 
 class FeaturePayloadDTO(BaseModel):
-    """SPLIT_AFTER_M3 模式下端侧上传的轻量特征载荷（468 关键点 + 表情系数 + 变换矩阵）。"""
+    """SPLIT_AFTER_M3 模式下端侧上传的特征载荷（模型输出的关键点 + 表情系数 + 变换矩阵）。"""
 
-    landmarks: list[list[float]] = Field(default_factory=list)
+    landmarks: list[tuple[FiniteFloat, FiniteFloat, FiniteFloat]] = Field(default_factory=list)
     blendshapes: list[ActionScoreDTO] = Field(default_factory=list)
-    matrix: list[float] | None = None
+    matrix: list[FiniteFloat] | None = Field(default=None, min_length=16, max_length=16)
 
 
 class VisionInferenceResponse(BaseModel):
@@ -40,7 +40,7 @@ class VisionInferenceResponse(BaseModel):
     mode: PartitionMode
     network_profile: str
     face_detected: bool
-    landmarks: list[list[float]] = Field(default_factory=list)
+    landmarks: list[tuple[FiniteFloat, FiniteFloat, FiniteFloat]] = Field(default_factory=list)
     actions: list[ActionScoreDTO] = Field(default_factory=list)
     pose: PoseDTO | None = None
     m2_ms: float = 0.0

@@ -85,7 +85,7 @@ class MultimodalAligner {
     }
 
     private fun computeWindow(startMs: Long, endMs: Long): AlignedWindowSample {
-        val frames = visionSamples.filter { it.timestampMs in startMs..endMs }
+        val frames = visionSamples.filter { it.timestampMs > startMs && it.timestampMs <= endMs }
         val poses = frames.mapNotNull { it.pose }
         val faceRate = if (frames.isEmpty()) 0.0 else frames.count { it.faceDetected }.toDouble() / frames.size
 
@@ -97,7 +97,7 @@ class MultimodalAligner {
 
         val allSegments = if (activePartial != null) finalSegments + activePartial!! else finalSegments
         val overlapping = allSegments.filter { seg ->
-            seg.endMs >= startMs && seg.startMs <= endMs
+            seg.endMs > startMs && seg.endMs <= endMs
         }
         val text = overlapping.joinToString("") { it.text }
         val windowDurationMs = maxOf(1L, endMs - startMs)

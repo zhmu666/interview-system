@@ -1,201 +1,121 @@
-# 公务员模拟面试系统（移动应用计算切分与运行时自适应）
+# 智能模拟面试系统 · 实验四
 
-面向《软件架构》课程项目的端云协同架构技术原型系统，围绕“考生端实时 AI 面试反馈”主线，完整覆盖 **Part A（单机多模态基线）**、**Part B（DAG 最小割静态切分与多因素实验）** 与 **Part C（运行时动态重切分自适应调度）**
+《软件架构》郑树杰小组。原型 0.2.0，基于 new-flow 的 710974a。典型用例为考生在模拟面试时观察实时仪态反馈。实验聚焦视觉处理在手机和服务端之间的切分，反馈只描述可观察动作。
 
-## 1. 核心业务链路与模块划分
+## 快速运行
 
-系统将实时面试反馈流水线拆分为 10 个核心节点（契约定义见 `contracts/modules.json` 与 `contracts/api.md`）：
+下列 PowerShell 命令以本目录为起点。在 Windows 上建议将源码放在短英文路径（如 C:\lab4\interview-system），避免 Android 构建工具对非 ASCII 路径的限制。仅演示本地视觉时，直接在 Android 8.0 及以上设备安装随附的调试 APK，无需部署服务。
 
-| 编号 | 模块名称 | 计算特征 | 部署约束 | 实现位置 |
-|---|---|---|---|---|
-| M1 | 视频采集 | I/O 与硬件绑定 | 强制本地 | `android/.../presentation/VisionAnalysisScreen.kt` |
-| M2 | 图像预处理 | 轻量转换与编码 | 本地或远程 | `android/.../vision/ImagePreprocessor.kt` / `server/.../vision_service.py` |
-| M3 | 人脸检测与特征提取 | 计算密集 | 本地或远程 | `android/.../vision/FaceLandmarkerProcessor.kt` / `server/.../vision_service.py` |
-| M4 | 面部表情识别 | 轻量排序过滤 | 本地或远程 | `android/.../vision/HeadPoseEstimator.kt` / `server/.../vision_service.py` |
-| M5 | 头部姿态估计 | 轻量矩阵分解 | 本地或远程 | `android/.../vision/HeadPoseEstimator.kt` / `server/.../vision_service.py` |
-| M6 | 音频采集 | I/O 与硬件绑定 | 强制本地 | `android/.../capture/AudioCaptureManager.kt` |
-| M7 | 音频预处理 | 轻量重采样与归一化 | 本地或远程 | `android/.../domain/usecase/AudioPreprocessor.kt` |
-| M8 | 流式语音识别（ASR） | 计算密集 | 本地或远程 | `android/.../data/audio/SherpaOnnxAsrRepository.kt` |
-| M9 | 多模态时间戳对齐 | 轻量窗口汇聚 | 本地或远程 | `android/.../domain/usecase/MultimodalAligner.kt` |
-| M10 | 训练反馈与展示 | UI 渲染与规则提示 | 强制本地 | `android/.../domain/usecase/InterviewFeedbackEngine.kt` & `VisionAnalysisScreen.kt` |
+1. 打开应用，进入“模拟面试实时分析”，关闭 Auto，选全本地，点“开始视觉分析”，按提示授权相机。
+2. 正对、转头、短暂遮挡，观察检出状态、头部姿态角和面部动作系数。使用“停止视觉分析”结束。
+3. 测量时保持视觉分析运行，选场景和轮次，按“开始5+60秒实验”。前 5 秒预热，随后记录 60 秒。中止轮不纳入正式统计。
 
-## 2. 项目目录结构
+已开启 USB 调试且电脑已安装 Android SDK Platform-Tools 时，可从本目录执行以下命令。若手机已有其他签名的同包名应用，先导出所需实验数据，建议改用空白测试设备。
 
-```text
-interview-system/
-├─ README.md                                  # 项目总览、详细部署、排障与实验复现指南
-├─ contracts/                                 # 双端接口契约与 M1-M10 元数据定义
-│  ├─ api.md
-│  └─ modules.json
-├─ android/                                   # Android 移动端（单模块 Clean Architecture）
-│  ├─ build.gradle.kts / settings.gradle.kts / gradle.properties / gradlew(.bat)
-│  └─ app/
-│     ├─ build.gradle.kts                     # Android 依赖、MediaPipe Tasks 与 Sherpa-ONNX 配置
-│     └─ src/
-│        ├─ main/AndroidManifest.xml          # 相机、录音与网络权限声明
-│        ├─ debug/AndroidManifest.xml         # Debug 明文 HTTP 访问配置
-│        ├─ main/assets/face_landmarker.task  # MediaPipe 人脸关键点模型（构建自动校验 SHA256）
-│        ├─ main/java/edu/interview/
-│        │  ├─ MainActivity.kt                # 首页（服务连通性测试、会话创建、进入实时分析）
-│        │  ├─ InterviewApi.kt                # 基础 HTTP 客户端
-│        │  ├─ di/AppContainer.kt             # 手动依赖注入组合根
-│        │  ├─ domain/
-│        │  │  ├─ model/InterviewModels.kt    # 切分模式、网络档位、遥测与切换事件领域模型
-│        │  │  ├─ repository/AsrRepository.kt # 语音识别仓库契约接口
-│        │  │  └─ usecase/                    # AdaptivePartitionDecider、AudioPreprocessor、MultimodalAligner、InterviewFeedbackEngine
-│        │  ├─ data/
-│        │  │  ├─ adaptive/RuntimeStateMonitor.kt        # 电量、温控、网络事件与 RTT 监测器
-│        │  │  ├─ audio/SherpaOnnxAsrRepository.kt         # Sherpa-ONNX 流式 ASR 实现
-│        │  │  └─ vision/                                  # PartitionedVisionRepository（四模式切分路由）与 RemoteVisionClient（OkHttp WS）
-│        │  ├─ vision/                        # FaceLandmarkerProcessor、HeadPoseEstimator、ImagePreprocessor
-│        │  ├─ capture/AudioCaptureManager.kt # 16kHz 单声道 PCM16 录音采集
-│        │  ├─ benchmark/                     # BenchmarkControl（5s 预热 + 60s 测速与切换日志）与 VisionMetricsRecorder
-│        │  └─ presentation/                  # VisionViewModel 与 VisionAnalysisScreen（Compose 界面）
-│        └─ test/java/edu/interview/CoreTest.kt  # Android 核心逻辑单元测试（9 项）
-├─ server/                                    # Python 服务端（FastAPI + MediaPipe 同构推理）
-│  ├─ requirements.txt
-│  ├─ app/
-│  │  ├─ __init__.py
-│  │  ├─ main.py                              # FastAPI 应用入口与 lifespan 管理
-│  │  ├─ core/
-│  │  │  ├─ errors.py                         # 统一 JSON 错误信封与异常处理
-│  │  │  └─ network_sim.py                    # 四档可控带宽与 RTT 延迟注入器
-│  │  ├─ schemas/vision_dto.py                # Pydantic v2 DTO 模型
-│  │  ├─ services/vision_service.py           # MediaPipe Python 同构推理（M2-M5）
-│  │  └─ api/routes/
-│  │     ├─ health_routes.py                  # /health 健康检查路由
-│  │     ├─ session_routes.py                 # /api/v1/sessions 与 /api/v1/modules 路由
-│  │     └─ vision_ws_routes.py               # /ws/v1/vision WebSocket 切分推理与 Ping 网关
-│  └─ tests/test_api.py                       # 服务端接口与 WebSocket 单元测试（8 项）
-├─ experiments/
-│  ├─ scripts/                                # analyze_results.py、solve_min_cut.py、run_adb_monitor.py、各类绘图与测试脚本
-│  └─ results/
-│     ├─ raw/                                 # 真机原始实验数据（CSV + 元数据 + 切换日志）
-│     └─ summary/                             # 汇总指标表与最小割求解结果
-└─ docs/                                      # 课程最终报告、设计文档、实验记录与图表素材
-   ├─ 软件架构课程项目最终报告.docx            # 最终提交课程项目报告（含完整数据、C&C/部署视图与 ADR）
-   ├─ midterm_performance_results.md          # Part A 单机性能基线报告（9 轮）
-   ├─ part_b_design.md                        # Part B 切分与限速网关详细设计
-   ├─ part_b_results.md                       # Part B 跨设备多因素实验与 ATAM 权衡报告（19 轮）
-   ├─ part_c_design.md                        # Part C 运行时动态切分设计、C&C/部署视图与 ADR
-   └─ report-assets/                          # Mermaid 源文件与架构图/对比图/时间线图 PNG
-```
+~~~powershell
+adb devices
+adb install -r dist/interview-0.2.0-debug.apk
+~~~
 
-## 3. 详细部署与运行步骤（以下命令均从仓库根目录执行）
+## 一键复核
 
-### 3.0 前置环境准备
+随课程压缩包提供的 APK 位于 dist/。Git 分支仅包含源码、实验数据和构建脚本，可按下文生成安装包。已验证环境为 Windows x64、Python 3.12.10。首次安装需联网。请在本目录打开 PowerShell，逐条执行。
 
-- **Python 环境**：Python 3.12+（推荐 3.13）
-- **Android 构建环境**：JDK 17 或 JDK 21（Gradle 8.9 最高支持 JDK 21，切勿使用 JDK 25）、Android SDK 35、Build-Tools 34、Gradle 8.9
-- **联调设备**：Android 手机或平板（开启开发者选项与 USB 调试），以及一根 USB 数据线或同一局域网 Wi-Fi / 个人热点
+~~~powershell
+py -3.12 -m venv server/.venv
+$py = (Resolve-Path server/.venv/Scripts/python.exe).Path
+& $py -m pip install -r server/requirements-lock.txt
+& $py run_all.py --charts
+~~~
 
-### 3.1 部署并启动 Python 服务端
+脚本在临时目录复算 20 轮数据，逐项对照 7 个汇总文件。启动临时服务不占用固定端口。出现 PASS: requested checks completed 表示所选检查全部完成。去掉 --charts 可跳过图表生成。配置好下文的 Java 与 Android SDK 后，执行以下命令可额外检查 Android 单测和打包。临时副本在验证后自动清理，保留 APK 请使用下文的构建命令。
 
-1. 创建虚拟环境并安装依赖（国内网络建议添加清华镜像参数 `-i https://pypi.tuna.tsinghua.edu.cn/simple`）：
+~~~powershell
+& $py run_all.py --charts --android
+~~~
 
-```powershell
-python -m venv server/.venv
-server/.venv/Scripts/python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r server/requirements.txt
-```
+## 端云联调
 
-2. 确认模型文件 `android/app/src/main/assets/face_landmarker.task` 存在。若需将 `server/` 单独拷贝至其他主机部署，请一并携带该 `.task` 模型文件，并保持相对路径一致或修改 `server/app/services/vision_service.py` 中的 `DEFAULT_MODEL_PATH`
-3. 启动 FastAPI 服务（注意必须监听 `0.0.0.0`，否则手机无法通过局域网访问）：
+先按“一键复核”建立环境并安装依赖。服务端读取 android/app/src/main/assets/face_landmarker.task，请保留项目目录结构。以下为 Windows x64、Python 3.12.10 上验证的依赖。requirements.txt 是直接依赖清单，requirements-lock.txt 记录测试环境的完整版本。
 
-```powershell
-server/.venv/Scripts/python -m uvicorn app.main:app --app-dir server --host 0.0.0.0 --port 8000
-```
+~~~powershell
+$py = (Resolve-Path server/.venv/Scripts/python.exe).Path
+& $py -m uvicorn app.main:app --app-dir server --host 127.0.0.1 --port 8000
+~~~
 
-4. 验证服务端运行正常：浏览器访问 `http://127.0.0.1:8000/health` 应返回 `{"code":"OK",...}`；接口文档见 `http://127.0.0.1:8000/docs`
-5. 另开终端运行服务端单元测试（预期 `8 passed`）：
+在另一终端检查服务并启用真机 USB 反向端口转发。
 
-```powershell
-Push-Location server
-.venv/Scripts/python -m pytest -v
-Pop-Location
-```
+~~~powershell
+Invoke-RestMethod http://127.0.0.1:8000/health
+adb reverse tcp:8000 tcp:8000
+~~~
 
-### 3.2 构建并安装 Android 客户端
+真机应用填写 http://127.0.0.1:8000 ，Android 官方模拟器可使用 http://10.0.2.2:8000 。在首页“测试服务连接 / 查询模块”后进入分析页，核对服务地址。调试版允许明文连接，建议采用 USB 和经授权的测试素材。
 
-1. 在 `android/` 目录下创建或编辑 `android/local.properties`，配置本机 Android SDK 路径（Windows 需注意反斜杠转义）：
+| 手动模式 | 上行输入 | 处理位置 |
+|---|---|---|
+| LOCAL_ALL | 无业务帧 | M1 至 M5 均在手机 |
+| REMOTE_ALL | JPEG 图像 | M1 在手机，M2 至 M5 在服务端 |
+| SPLIT_AFTER_M2 | 端侧预处理后的整帧 JPEG | M3 至 M5 在服务端 |
+| SPLIT_AFTER_M3 | 特征数据 | M4、M5 在服务端 |
 
-```properties
-sdk.dir=D\:\\Android\\Sdk
-```
+M4 处理动作系数，M5 估计头部姿态。M6 至 M10 的采音、预处理、语音识别、时间对齐和反馈保留在手机。M8 的中文流式 Zipformer 模型未随包提供，若需转写，将相互匹配的 encoder.int8.onnx、decoder.onnx、joiner.onnx 和 tokens.txt 放到 android/app/src/main/assets/sherpa-onnx-streaming-zipformer-zh/ 后重新构建。视觉用例可独立运行。
 
-2. `android/settings.gradle.kts` 已内置阿里云与腾讯云 Maven 镜像。推荐使用 **Android Studio** 直接打开 `android/` 目录同步构建，或在命令行运行单元测试与 Debug APK 编译：
+- 静态对照时关闭 Auto，固定设备、场景和方向，分别测试四种模式。UNLIMITED、WIFI_20M、4G_5M、WEAK_1M 是应用层仿真档。
+- 动态演示时确保服务在线，选 20M，开启“模拟低电量/高负载”和 Auto。观察协同后换至 1M，稳定回本地后恢复 20M。判定依赖实际往返时间、负载和冷却期，详见 docs/part_c_design.md。
+- 自动模式遇远端请求失败会退回本地。手动模式保留用户选择，连接出错时核对服务地址和 adb reverse 映射。
 
-```powershell
+## 从源码构建
+
+使用 JDK 17、Android SDK Platform 35、Build Tools 34.0.0，并设置 JAVA_HOME 和 ANDROID_HOME。首次运行 Gradle Wrapper 需联网获取 Gradle 8.9 与依赖。构建会检查人脸模型 SHA-256。
+
+~~~powershell
 Push-Location android
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --console=plain
 Pop-Location
-```
-
-3. 手机开启 **开发者选项 -> USB 调试** 后连接电脑，确认设备在线（状态应为 `device`）：
-
-```powershell
-adb devices
-```
-
-4. 安装 Debug APK 到真机（若 `adb` 未加入系统 `PATH`，请替换为 `<AndroidSDK>\platform-tools\adb.exe`）：
-
-```powershell
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-```
+~~~
 
-5. **可选端侧流式语音识别模型（M8）**：因中文 Zipformer 模型体积较大未纳入仓库，如需完整体验实时语音转写，请下载 `sherpa-onnx` 中文流式 Zipformer 模型文件（`encoder.int8.onnx`、`decoder.onnx`、`joiner.onnx`、`tokens.txt`），放入 `android/app/src/main/assets/sherpa-onnx-streaming-zipformer-zh/` 后重新编译，或通过 `adb push` 推送至应用私有目录 `files/models/sherpa-onnx-streaming-zipformer-zh/`
+## 测试及复算
 
-### 3.3 端云联调连接方式（二选一）
+以下命令使用部署服务时建立的虚拟环境。回环脚本会自行启动临时 Uvicorn 服务，覆盖三个 HTTP 接口及三种远端路径与四档网络的组合。
 
-- **方式 A（推荐，免防火墙与校园网干扰）：USB `adb reverse` 隧道**
-  1. 在电脑终端执行端口反向代理：`adb reverse tcp:8000 tcp:8000`
-  2. 打开手机 App 首页，在“服务端地址”输入 `http://127.0.0.1:8000`
-- **方式 B（无线测试场景）：局域网 Wi-Fi / 个人热点**
-  1. 在电脑执行 `ipconfig` 查看当前无线网卡的 `IPv4 地址`（例如 `192.168.1.25`）
-  2. 确保手机与电脑处于同一局域网（或手机开热点让电脑连接）
-  3. 打开手机 App 首页，在“服务端地址”输入 `http://<电脑IPv4>:8000`
+~~~powershell
+$py = (Resolve-Path server/.venv/Scripts/python.exe).Path
+Push-Location server
+& $py -m pytest -v
+& $py tests/loopback.py
+Pop-Location
+& $py -m unittest discover -s experiments/scripts -p "test_*.py" -v
+& $py experiments/scripts/analyze_results.py
+& $py experiments/scripts/solve_min_cut.py
+& $py experiments/scripts/verify_archive.py
+& $py experiments/scripts/resource_tradeoff.py
+~~~
 
-点击首页 **“测试服务连接 / 查询模块”**，提示“服务连接成功”并显示 M1–M10 模块列表后，点击 **“进入模拟面试实时分析”** 并授予相机与麦克风权限即可开始使用
+- docs/verification/ 保存本次构建和测试摘要。Android 13 项、服务端 12 项、实验脚本 10 项通过。回环使用纯色图和空特征，另行计数。新版未进行真机性能复测。
+- experiments/results/raw/ 是原型 0.1.0 的 20 轮归档。校验脚本针对这组固定数据，检查模型、帧记录和切换事件。summary/ 下 archive_runs.csv 与 archive_switches.csv 对应报告的分轮数据和切换时刻。
+- solve_min_cut.py 比对图割与枚举结果。模型估计与实测耗时分开解释。contracts/ 下有模块清单及协议，docs/ 下有各阶段设计记录。
+- 可选图表再生成命令如下。请在副本中执行，会覆盖同名汇总图，中文标注需系统提供中文字体。
 
-## 4. 常见意外情况与排查指南
+~~~powershell
+& $py experiments/scripts/generate_charts.py
+& $py experiments/scripts/generate_partb_charts.py
+$run = (Get-ChildItem experiments/results/raw/SPLIT*e648* -Directory).FullName
+& $py experiments/scripts/generate_partc_timeline.py $run
+& $py experiments/scripts/architecture.py
+~~~
 
-| 现象 / 报错 | 可能原因 | 解决方法 |
-|---|---|---|
-| Gradle 报错不支持当前 Java 版本或下载 `gradle-8.9` 超时 | 本机默认 JDK 为 25 或网络拦截 Gradle 分发包 | 切换 `JAVA_HOME` 或 Android Studio Gradle JDK 为 **JDK 17 / 21**；下载超时时可手动下载 `gradle-8.9-bin.zip` 解压后改用本地 `gradle.bat` 构建 |
-| `adb devices` 显示 `unauthorized` 或安装 APK 被系统拦截 | 手机未授权调试或厂商安全策略拦截 | 拔插数据线并在手机弹窗勾选“一律允许”；vivo/OPPO/小米等机型请在开发者选项中同时打开“USB 调试（安全设置）”与“USB 安装” |
-| 电脑访问 `127.0.0.1:8000` 正常，但手机填局域网 IP 连接超时 | 防火墙拦截、校园网 AP 隔离、全局代理劫持或监听地址错误 | 1) 确认 Uvicorn 使用 `--host 0.0.0.0`；2) 关闭系统全局代理或排除局域网网段；3) 在管理员 PowerShell 放行端口 `New-NetFirewallRule -DisplayName "InterviewServer8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow`；4) 校园网存在 AP 隔离时改用手机热点或方式 A `adb reverse` |
-| WebSocket 切分推理报错 `Face model not found` | 服务端未找到 `face_landmarker.task` | 确认 `android/app/src/main/assets/face_landmarker.task` 未被移动，且按 3.1 节命令从仓库根目录启动 |
-| 反复测试后担心实验数据占用手机存储空间 | 每次基准测试会在公共目录导出 CSV 与 JSON | 数据保存在手机 `Documents/<RUN_ID>/`（单次 60 秒约数百 KB），电脑端 `adb pull` 拉取完毕后可在手机文件管理中直接删除，不影响 App 运行 |
-| 进入界面后只有视觉分析而无语音转写文字 | 外部中文 ASR 模型未内置在仓库中 | 不影响 Part A/B/C 所有视觉切分与自适应实验；如需启用语音转写，按 3.2 节步骤补齐 Zipformer 模型文件即可 |
+## 新一轮真机采集
 
-## 5. 计算切分与实验复现命令（均从仓库根目录执行）
+使用 adb devices 获取设备序列号，先启动下列采集器，等到 READY 再在手机上开始新一轮实验。采集器读取设备进程统计，部分系统可能限制访问。等待手机显示完成、采集器输出 Saved 后再拉取文件。
 
-1. 在电脑端启动资源监测脚本等待手机实验开始（`--adb` 可按需指定 `adb.exe` 完整路径）：
+~~~powershell
+$serial = Read-Host '设备序列号'
+& $py experiments/scripts/run_adb_monitor.py --serial $serial --out experiments/results/new
+$id = Read-Host '本次 run_id（Saved 路径末级目录名）'
+adb -s $serial pull "/sdcard/Android/data/edu.interview/files/Documents/$id" experiments/results/new/
+& $py experiments/scripts/analyze_results.py --raw experiments/results/new --out experiments/results/new_summary
+~~~
 
-```powershell
-server/.venv/Scripts/python experiments/scripts/run_adb_monitor.py --adb adb --serial <DEVICE_SERIAL> --out experiments/results/raw
-```
-
-2. 在手机/平板选择切分模式（`全本地` / `全远程` / `M2后切分` / `M3后切分`）、网络档位（`局域网无限制` / `WiFi 20M` / `4G 5M` / `弱网 1M`）与场景（`S1`/`S2`/`S3`），点击“开始5+60秒实验”
-3. 拉取手机 `Documents/<RUN_ID>/` 下的 `vision_frames.csv`、`run_metadata.json`（及动态模式下的 `partition_switches.csv`）至 `experiments/results/raw/<RUN_ID>/`
-4. 使用 `server/.venv/Scripts/python`（已包含 `matplotlib`）运行指标汇总、最小割求解与图表生成：
-
-```powershell
-server/.venv/Scripts/python experiments/scripts/analyze_results.py
-server/.venv/Scripts/python experiments/scripts/solve_min_cut.py --config experiments/results/summary/partb_profiling.json
-server/.venv/Scripts/python experiments/scripts/generate_charts.py
-server/.venv/Scripts/python experiments/scripts/generate_partb_charts.py
-server/.venv/Scripts/python experiments/scripts/generate_partc_timeline.py experiments/results/raw/<PARTC_RUN_ID>
-```
-
-5. 运行实验脚本单元测试：
-
-```powershell
-server/.venv/Scripts/python -m unittest discover -s experiments/scripts -p "test_*.py" -v
-```
-
-## 6. 文档与实验产物索引
-
-- **课程项目最终报告**：`docs/软件架构课程项目最终报告.docx`（汇总 Part A/B/C 架构演进、实测数据、ATAM 权衡矩阵、C&C/部署视图与 ADR）
-- **Part A 单机基线报告**：`docs/midterm_performance_results.md`（覆盖 vivo `V2307A` 9 轮测试，端到端 P90 稳定在 47.2–49.5 ms，28.7–29.9 FPS）
-- **Part B 设计与实验报告**：`docs/part_b_design.md` 与 `docs/part_b_results.md`（覆盖旗舰手机 `SM8650` + 入门平板 `SM4450` 共 19 轮实测与 ATAM 权衡分析）
-- **Part C 动态切分设计与视图**：`docs/part_c_design.md`（包含 C&C 视图、部署视图与 4 项 ADR，动态时间线图见 `docs/report-assets/partc_dynamic_timeline.png`）
+核对本轮目录中的 run_metadata.json、vision_frames.csv 和 adb_resources.csv。切换事件见 partition_switches.csv。新采集的数据单独保存，避免与归档轮次混算。归档的 20 轮电池采样均处于充电状态，resource_tradeoff.csv 列示充电计数差、单位有效帧进程 CPU 核毫秒及应用层收发量，不能据此换算整机耗电量。
